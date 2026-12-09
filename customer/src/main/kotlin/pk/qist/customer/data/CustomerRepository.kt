@@ -73,7 +73,7 @@ internal interface CustomerRepository {
     suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
     suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
     suspend fun whatsappChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "WhatsApp sign-in is unavailable.")
-    suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): Unit = throw CustomerApiException(503, "WhatsApp sign-in is unavailable.")
+    suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): DeviceIdentity = throw CustomerApiException(503, "WhatsApp sign-in is unavailable.")
     suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim = throw CustomerApiException(503, "Device approval is unavailable.")
     suspend fun verifyLockerCode(requestId: String, nonce: String, code: String): DeviceClaim = throw CustomerApiException(503, "Locker verification is unavailable.")
     suspend fun cancelDevice(requestId: String, nonce: String) = Unit
@@ -125,12 +125,27 @@ internal class HttpCustomerRepository(
         val response = request("auth/whatsapp/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce) })
         return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"))
     }
-    override suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String) {
-        val response = request("auth/whatsapp/verify", body = buildJsonObject { put("requestId", requestId); put("nonce", nonce); put("code", code) })
-        val accessToken = response.requiredText("accessToken")
-        session.save(accessToken, response.requiredText("expiresAt"))
-        token = accessToken
-        overviewCache?.clear()
+    override suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): DeviceIdentity {
+        val response = request("auth/whatsapp/verify", body = buildJsonObject {
+            put("requestId", requestId); put("nonce", nonce); put("code", code); put("passwordSetup", true)
+        })
+        return when (response.requiredText("next")) {
+            "password" -> {
+                val phone = response.requiredText("phone")
+                val proof = response.requiredText("setupToken")
+                if (!phone.matches(Regex("03[0-9]{9}")) || !proof.matches(Regex("[A-Za-z0-9_-]{43}")))
+                    throw CustomerResponseException("Invalid password setup proof.")
+                DeviceIdentity("password", phone, proof)
+            }
+            "session" -> {
+                val accessToken = response.requiredText("accessToken")
+                session.save(accessToken, response.requiredText("expiresAt"))
+                token = accessToken
+                overviewCache?.clear()
+                DeviceIdentity("session")
+            }
+            else -> throw CustomerResponseException("Invalid WhatsApp sign-in response.")
+        }
     }
     override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim {
         val response = request("auth/device/claim", body = buildJsonObject { put("requestId", requestId); put("nonce", nonce) })

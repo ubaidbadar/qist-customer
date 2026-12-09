@@ -302,19 +302,22 @@ internal class CustomerViewModel(
     }
     fun requestWhatsApp(phone: String) {
         if (!phone.matches(customerPhonePattern) || !mutable.value.whatsappAvailable) return
-        perform {
-            val nonce = newSigninNonce()
-            val challenge = repository.whatsappChallenge("0$phone", nonce)
-            abandonSignin()
-            setupToken = null
-            val now = clock()
-            pendingSignin = PendingSignin(challenge.requestId, nonce, now + 300_000, whatsapp = true)
-            mutable.value = mutable.value.copy(route = CustomerRoute.Verify, phone = phone,
-                whatsappVerification = true, matchNumber = null, deadline = now + 60_000,
-                passwordAvailable = mutable.value.phone == phone && mutable.value.passwordAvailable,
-                phoneNotRegistered = false, codeRejected = false, verifyBlockedUntil = 0, message = null)
-        }
+        perform { createWhatsAppCode(phone) }
     }
+
+    private suspend fun createWhatsAppCode(phone: String) {
+        val nonce = newSigninNonce()
+        val challenge = repository.whatsappChallenge("0$phone", nonce)
+        abandonSignin()
+        setupToken = null
+        val now = clock()
+        pendingSignin = PendingSignin(challenge.requestId, nonce, now + 300_000, whatsapp = true)
+        mutable.value = mutable.value.copy(route = CustomerRoute.Verify, phone = phone,
+            whatsappVerification = true, matchNumber = null, deadline = now + 60_000,
+            passwordAvailable = mutable.value.phone == phone && mutable.value.passwordAvailable,
+            phoneNotRegistered = false, codeRejected = false, verifyBlockedUntil = 0, message = null)
+    }
+
     fun requestNumberMatch(phone: String) {
         if (!phone.matches(customerPhonePattern)) {
             mutable.value = mutable.value.copy(message = "Enter a valid mobile number starting with 3.")
@@ -438,7 +441,7 @@ internal class CustomerViewModel(
             mutable.value = mutable.value.copy(phone = phone, phoneNotRegistered = false, passwordAvailable = false, codeRejected = false, verifyBlockedUntil = 0)
             when (repository.start("0$phone").next) {
                 "password" -> mutable.value = mutable.value.copy(route = CustomerRoute.Password, passwordAvailable = true, lockerOffer = false)
-                "device" -> createLockerCode(phone)
+                "device" -> if (mutable.value.whatsappAvailable) createWhatsAppCode(phone) else createLockerCode(phone)
                 else -> mutable.value = mutable.value.copy(route = CustomerRoute.Phone, phoneNotRegistered = true,
                     message = "No plan is linked to this number. Ask your retailer to check your registered number.")
             }
@@ -466,9 +469,11 @@ internal class CustomerViewModel(
         if (now >= pending.until) { mutable.value = mutable.value.copy(message = "This code expired. Request a new code."); return }
         perform {
             if (pending.whatsapp) {
-                repository.verifyWhatsApp(pending.requestId, pending.nonce, code)
+                val identity = repository.verifyWhatsApp(pending.requestId, pending.nonce, code)
+                if (identity.next == "password" && identity.phone != "0${mutable.value.phone}")
+                    throw CustomerResponseException("The code belongs to another number.")
                 pendingSignin = null
-                signedIn(privacyAccepted())
+                applyIdentity(identity, privacyAccepted())
                 return@perform
             }
             val claim = repository.verifyLockerCode(pending.requestId, pending.nonce, code)
