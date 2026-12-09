@@ -1,6 +1,9 @@
 package pk.qist.customer.ui.auth
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import pk.qist.customer.ui.components.CustomerBottomSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -22,6 +25,7 @@ import pk.qist.customer.ui.localization.copy
 @Composable
 internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
     var phone by rememberSaveable { mutableStateOf(state.phone) }
+    var showMethods by remember { mutableStateOf(false) }
     var lockerReviewError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current.applicationContext
     val unavailableReviewMessage = copy(
@@ -40,16 +44,16 @@ internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
         copy("Use the number your retailer registered.", "اپنے دکاندار کا رجسٹرڈ نمبر استعمال کریں۔"),
         copy("Continue", "جاری رکھیں"),
         model::back,
-        { model.start(phone) },
+        { if (state.whatsappAvailable) model.requestWhatsApp(phone) else model.start(phone) },
         footer = footer,
         bottomContent = {
             Spacer(Modifier.height(12.dp))
             AuthDivider()
             Spacer(Modifier.height(12.dp))
             AuthSecondaryAction(
-                label = copy("Approve on another Qist phone", "دوسرے قسط والے فون پر تصدیق کریں"),
+                label = copy("Other sign-in methods", "لاگ ان کے دوسرے طریقے"),
                 icon = R.drawable.detail_bell,
-                onClick = { model.requestNumberMatch(phone) },
+                onClick = { showMethods = true },
                 enabled = !state.busy && phone.matches(customerPhonePattern),
             )
             if (state.lockerAvailable == true) {
@@ -84,12 +88,14 @@ internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
         }
         AuthError(state.message)
     }
+    if (showMethods) SigninMethodsSheet(state, phone, model, true) { showMethods = false }
 }
 
 @Composable
 internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel, accepted: Boolean) {
     val creating = state.route == CustomerRoute.SetPassword
     var password by remember(creating) { mutableStateOf("") }
+    var showMethods by remember { mutableStateOf(false) }
     LaunchedEffect(model) { model.checkLockerAvailability() }
     AuthScreen(
         if (creating) copy("Create your password", "اپنا پاس ورڈ بنائیں") else copy("Enter your password", "اپنا پاس ورڈ درج کریں"),
@@ -103,26 +109,10 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
                 Spacer(Modifier.height(12.dp))
                 AuthDivider()
                 Spacer(Modifier.height(12.dp))
-                if (state.lockerAvailable == true) {
-                    AuthSecondaryAction(
-                        label = copy("Sign in with Qist Lock app", "Qist Lock ایپ سے لاگ ان کریں"),
-                        icon = R.drawable.phone_outline,
-                        onClick = { model.askLockerSignin() },
-                        enabled = !state.busy,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                }
                 AuthSecondaryAction(
-                    label = copy("Approve on another Qist phone", "دوسرے قسط والے فون پر تصدیق کریں"),
+                    label = copy("Other sign-in methods", "لاگ ان کے دوسرے طریقے"),
                     icon = R.drawable.detail_bell,
-                    onClick = { model.requestNumberMatch(state.phone) },
-                    enabled = !state.busy,
-                )
-                Spacer(Modifier.height(12.dp))
-                AuthSecondaryAction(
-                    label = copy("Get code in Qist Lock app", "Qist Lock ایپ میں کوڈ حاصل کریں"),
-                    icon = R.drawable.detail_bell,
-                    onClick = { model.requestApproval(state.phone) },
+                    onClick = { showMethods = true },
                     enabled = !state.busy,
                 )
             }
@@ -136,11 +126,11 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
         if (!creating) {
             Spacer(Modifier.height(24.dp))
             TextButton(
-                onClick = { model.requestApproval(state.phone) },
+                onClick = { showMethods = true },
                 modifier = Modifier.align(Alignment.End),
                 enabled = !state.busy,
             ) {
-                Text(copy("Forgot password?", "پاس ورڈ بھول گئے؟"))
+                Text(copy("Sign in another way", "دوسرے طریقے سے لاگ ان کریں"))
             }
         } else {
             TextButton(onClick = { model.requestApproval(state.phone) }, enabled = !state.busy) {
@@ -148,6 +138,34 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
             }
         }
         AuthError(state.message)
+    }
+    if (showMethods) SigninMethodsSheet(state, state.phone, model, false) { showMethods = false }
+}
+
+@Composable
+private fun SigninMethodsSheet(state: CustomerState, phone: String, model: CustomerViewModel, includePassword: Boolean, onDismiss: () -> Unit) {
+    CustomerBottomSheet(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(copy("Choose how to sign in", "لاگ ان کا طریقہ منتخب کریں"), style = MaterialTheme.typography.headlineSmall)
+            if (state.lockerAvailable == true && !includePassword) {
+                AuthSecondaryAction(copy("Sign in with Qist Lock app", "Qist Lock ایپ سے لاگ ان کریں"),
+                    R.drawable.phone_outline, onClick = { onDismiss(); model.askLockerSignin(phone) })
+            }
+            if (state.whatsappAvailable) {
+                AuthSecondaryAction(copy("Continue with WhatsApp", "واٹس ایپ سے جاری رکھیں"),
+                    R.drawable.detail_bell, onClick = { onDismiss(); model.requestWhatsApp(phone) })
+            }
+            AuthSecondaryAction(copy("Approve on another Qist phone", "دوسرے قسط والے فون پر تصدیق کریں"),
+                R.drawable.phone_outline, onClick = { onDismiss(); model.requestNumberMatch(phone) })
+            if (includePassword) {
+                AuthSecondaryAction(copy("Use password", "پاس ورڈ استعمال کریں"),
+                    R.drawable.phone_outline, onClick = { onDismiss(); model.start(phone) })
+            }
+            AuthSecondaryAction(copy("Get code in Qist Lock app", "Qist Lock ایپ میں کوڈ حاصل کریں"),
+                R.drawable.detail_bell, onClick = { onDismiss(); model.requestApproval(phone) })
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 
@@ -164,8 +182,9 @@ internal fun CodeSigninScreen(state: CustomerState, model: CustomerViewModel) {
         state.deadline, state.verifyBlockedUntil, model::back, { model.verify(code) },
         { code = it; clipboardError = null; model.editCode() },
         { code = ""; model.requestCode() },
+        whatsapp = state.whatsappVerification,
         extra = {
-            AuthSecondaryAction(
+            if (!state.whatsappVerification) AuthSecondaryAction(
                 label = copy("Paste code from Qist Lock", "Qist Lock سے کوڈ پیسٹ کریں"),
                 icon = R.drawable.detail_bell,
                 onClick = {
