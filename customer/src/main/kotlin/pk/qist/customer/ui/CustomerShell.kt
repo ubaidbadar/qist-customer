@@ -27,7 +27,7 @@ import pk.qist.customer.ui.payments.HowToPay
 import pk.qist.customer.ui.profile.PrivacyPolicy
 import pk.qist.customer.ui.profile.ServiceAvailabilityScreen
 
-internal enum class CustomerRoute { Welcome, Phone, Password, Verify, SetPassword, QuickSignin, Consent, Home, SessionExpired }
+internal enum class CustomerRoute { Welcome, Phone, Password, Verify, Match, SetPassword, QuickSignin, Consent, Home, SessionExpired }
 internal enum class CustomerTab { Home, Payments, Plan, Profile }
 
 @Composable
@@ -40,7 +40,10 @@ internal fun CustomerShell() {
             overviewCache = BoundOverviewCache(storage), appVersionCode = BuildConfig.VERSION_CODE.toLong()),
             preferences.hasAcceptedPrivacy,
             locker = pk.qist.customer.platform.AndroidLockerAuthenticator(context),
-            privacyAccepted = { preferences.hasAcceptedPrivacy })
+            privacyAccepted = { preferences.hasAcceptedPrivacy },
+            claimAutomaticSignin = {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { preferences.claimAutomaticLockerSignin() }
+            })
     }
     val state by model.state.collectAsStateWithLifecycle()
     CustomerPushBinding(state.route == CustomerRoute.Home, preferences, model)
@@ -53,7 +56,7 @@ internal fun CustomerShell() {
     LaunchedEffect(state.route) {
         if (state.route == CustomerRoute.Welcome || state.route == CustomerRoute.SessionExpired) { tab = CustomerTab.Home; paymentHelp = false }
     }
-    BackHandler(state.serviceGate == null && state.route in listOf(CustomerRoute.Phone, CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.SetPassword, CustomerRoute.QuickSignin), onBack = model::back)
+    BackHandler(state.serviceGate == null && state.route in listOf(CustomerRoute.Phone, CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.Match, CustomerRoute.SetPassword, CustomerRoute.QuickSignin), onBack = model::back)
     BackHandler(state.serviceGate == null && state.route == CustomerRoute.Home && tab != CustomerTab.Home) { tab = CustomerTab.Home }
     BackHandler(state.serviceGate == null && state.route == CustomerRoute.Consent) { if (consentPolicy) consentPolicy = false else model.declinePrivacy() }
     BackHandler(state.serviceGate == null && paymentHelp) { paymentHelp = false }
@@ -84,6 +87,7 @@ internal fun CustomerShell() {
                     CustomerRoute.QuickSignin -> PhoneVerificationProgress(state.verifiedName, state.signinStage, model::back, model::useCodeInstead)
                     CustomerRoute.Password, CustomerRoute.SetPassword -> PasswordSigninScreen(state, model, preferences.hasAcceptedPrivacy)
                     CustomerRoute.Verify -> CodeSigninScreen(state, model)
+                    CustomerRoute.Match -> NumberMatchSigninScreen(state, model)
                     CustomerRoute.Consent -> if (consentPolicy) {
                         AuthScreen(copy("Privacy policy", "رازداری کی پالیسی"), "", copy("Back", "واپس"), { consentPolicy = false }, { consentPolicy = false }) { PrivacyPolicy() }
                     } else PrivacyConsent({ consentPolicy = true }, { preferences.acceptPrivacy(); model.acceptPrivacy() }, model::declinePrivacy)
