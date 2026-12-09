@@ -106,7 +106,7 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
                     Spacer(Modifier.height(12.dp))
                 }
                 AuthSecondaryAction(
-                    label = copy("Get code in Qist Lock app", "Qist Lock ایپ میں کوڈ حاصل کریں"),
+                    label = copy("Approve with Qist Lock", "Qist Lock سے منظوری دیں"),
                     icon = R.drawable.detail_bell,
                     onClick = { model.requestApproval(state.phone) },
                     enabled = !state.busy,

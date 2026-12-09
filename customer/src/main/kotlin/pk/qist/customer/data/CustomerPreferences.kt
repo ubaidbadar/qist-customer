@@ -20,6 +20,17 @@ internal class CustomerPreferences(context: Context) {
     val hasAcceptedPrivacy: Boolean
         get() = privacy.getBoolean("accepted_api_v1", false)
 
+    /** A fresh install can attempt trusted sign-in once; logout/decline never silently sign back in. */
+    fun consumeFirstSignin(): Boolean {
+        if (hasAcceptedPrivacy || privacy.getBoolean("initial_signin_consumed", false)) return false
+        suppressAutomaticSignin()
+        return true
+    }
+
+    fun suppressAutomaticSignin() {
+        privacy.edit().putBoolean("initial_signin_consumed", true).apply()
+    }
+
     val notificationsEnabled: Boolean
         get() = notifications.getBoolean("enabled", false)
 

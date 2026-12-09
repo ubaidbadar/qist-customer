@@ -46,6 +46,8 @@ internal data class CustomerState(
     val serviceGate: ServiceGate? = null,
     val checkingService: Boolean = false,
     val lockerAvailable: Boolean? = null,
+    val approvalNumber: String? = null,
+    val approvalFinished: Boolean = false,
 )
 
 private data class PushRegistration(val token: String?)
@@ -55,6 +57,10 @@ internal class CustomerViewModel(
     private val acceptedPrivacy: Boolean,
     private val locker: LockerAuthenticator? = null,
     private val privacyAccepted: () -> Boolean = { acceptedPrivacy },
+    private val consumeFirstSignin: () -> Boolean = { false },
+    private val suppressAutomaticSignin: () -> Unit = {},
+    private val trustedSessions: Boolean = false,
+    private val numberMatching: Boolean = false,
     private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) : ViewModel() {
     private val mutable = MutableStateFlow(CustomerState())
@@ -80,6 +86,12 @@ internal class CustomerViewModel(
             if (restored) {
                 mutable.value = mutable.value.copy(route = if (acceptedPrivacy) CustomerRoute.Home else CustomerRoute.Consent)
                 if (acceptedPrivacy) load(null)
+            } else if (consumeFirstSignin()) {
+                val available = try { locker?.available() == true }
+                catch (error: CancellationException) { throw error }
+                catch (_: IOException) { false }
+                catch (_: SecurityException) { false }
+                if (available) attemptLocal(privacyAccepted())
             }
         }
     }
@@ -159,7 +171,10 @@ internal class CustomerViewModel(
     fun editCode() { if (!mutable.value.busy && mutable.value.codeRejected) mutable.value = mutable.value.copy(codeRejected = false, message = null) }
     fun signInAgain() { if (!mutable.value.busy) mutable.value = CustomerState(route = CustomerRoute.Phone, restoring = false) }
     fun begin() {
-        if (!mutable.value.busy) mutable.value = mutable.value.copy(route = CustomerRoute.Phone, message = null)
+        if (!mutable.value.busy) {
+            suppressAutomaticSignin()
+            mutable.value = mutable.value.copy(route = CustomerRoute.Phone, message = null)
+        }
     }
     /** Package/signature check only; this does not contact the backend or grant access. */
     fun checkLockerAvailability() {
@@ -244,7 +259,7 @@ internal class CustomerViewModel(
             val ticket = claim.ticket ?: throw CustomerResponseException("The phone did not approve sign-in.")
             if (!verifiedPhone.matches(verifiedPhonePattern)) throw CustomerResponseException("Invalid verified number.")
             mutable.value = mutable.value.copy(phone = verifiedPhone.removePrefix("0"), verifiedName = claim.name, signinStage = 2)
-            identity = repository.exchangeDevice(ticket, nonce)
+            identity = exchange(ticket, nonce)
             requestId = null
         } catch (error: CancellationException) {
             throw error
@@ -264,6 +279,9 @@ internal class CustomerViewModel(
         identity?.let { applyIdentity(it, accepted) }
     }
 
+    private suspend fun exchange(ticket: String, nonce: String): DeviceIdentity =
+        if (trustedSessions) repository.exchangeTrustedSession(ticket, nonce) else repository.exchangeDevice(ticket, nonce)
+
     private suspend fun applyIdentity(identity: DeviceIdentity, accepted: Boolean) {
         // A successful trusted-phone exchange supersedes any unused OTP challenge.
         abandonSignin()
@@ -282,8 +300,55 @@ internal class CustomerViewModel(
             mutable.value = mutable.value.copy(message = "Enter a valid mobile number starting with 3.")
             return
         }
-        perform { createLockerCode(phone) }
+        perform { createDeviceRequest(phone) }
     }
+
+    private suspend fun createDeviceRequest(phone: String) {
+        if (!numberMatching) { createLockerCode(phone); return }
+        abandonSignin()
+        val nonce = newSigninNonce()
+        val challenge = repository.matchingChallenge("0$phone", nonce)
+        val number = challenge.number?.takeIf { it.matches(Regex("[0-9]{3}")) }
+            ?: throw CustomerResponseException("Invalid matching number.")
+        setupToken = null
+        val now = clock()
+        pendingSignin = PendingSignin(challenge.requestId, nonce, now + 180_000)
+        mutable.value = mutable.value.copy(route = CustomerRoute.Approval, phone = phone,
+            approvalNumber = number, approvalFinished = false, deadline = now + 180_000, message = null)
+    }
+
+    fun checkApproval() {
+        if (mutable.value.route != CustomerRoute.Approval || mutable.value.approvalFinished || mutable.value.busy) return
+        val pending = pendingSignin ?: return
+        if (clock() >= pending.until) {
+            abandonSignin()
+            mutable.value = mutable.value.copy(approvalFinished = true, approvalNumber = null, message = "This sign-in request expired.")
+            return
+        }
+        perform {
+            val claim = repository.claimDevice(pending.requestId, pending.nonce)
+            when (claim.state) {
+                "pending" -> Unit
+                "denied" -> {
+                    pendingSignin = null
+                    mutable.value = mutable.value.copy(approvalFinished = true, approvalNumber = null, message = "Your sign-in request was not approved.")
+                }
+                "approved" -> {
+                    if (claim.phone != "0${mutable.value.phone}") throw CustomerResponseException("The approval belongs to another number.")
+                    pendingSignin = null
+                    try {
+                        applyIdentity(exchange(requireNotNull(claim.ticket), pending.nonce), privacyAccepted())
+                    } catch (error: CancellationException) { throw error }
+                    catch (error: Exception) {
+                        mutable.value = mutable.value.copy(approvalFinished = true, approvalNumber = null)
+                        throw error
+                    }
+                }
+                else -> throw CustomerResponseException("Invalid sign-in state.")
+            }
+        }
+    }
+
     private suspend fun createLockerCode(phone: String) {
         val nonce = newSigninNonce()
         val challenge = repository.remoteChallenge("0$phone", nonce)
@@ -329,7 +394,7 @@ internal class CustomerViewModel(
         if (!returningToCode) abandonSignin()
         setupToken = null
         val next = when (mutable.value.route) {
-            CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.SetPassword -> CustomerRoute.Phone
+            CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.SetPassword, CustomerRoute.Approval -> CustomerRoute.Phone
             CustomerRoute.QuickSignin -> localFallbackRoute
             CustomerRoute.Phone -> CustomerRoute.Welcome
             else -> CustomerRoute.Welcome
@@ -347,7 +412,7 @@ internal class CustomerViewModel(
             mutable.value = mutable.value.copy(phone = phone, phoneNotRegistered = false, passwordAvailable = false, codeRejected = false, verifyBlockedUntil = 0)
             when (repository.start("0$phone").next) {
                 "password" -> mutable.value = mutable.value.copy(route = CustomerRoute.Password, passwordAvailable = true, lockerOffer = false)
-                "device" -> createLockerCode(phone)
+                "device" -> createDeviceRequest(phone)
                 else -> mutable.value = mutable.value.copy(route = CustomerRoute.Phone, phoneNotRegistered = true,
                     message = "No plan is linked to this number. Ask your retailer to check your registered number.")
             }
@@ -375,7 +440,7 @@ internal class CustomerViewModel(
             val claim = repository.verifyLockerCode(pending.requestId, pending.nonce, code)
             if (claim.phone != "0${mutable.value.phone}") throw CustomerResponseException("The code belongs to another number.")
             pendingSignin = null
-            applyIdentity(repository.exchangeDevice(requireNotNull(claim.ticket), pending.nonce), privacyAccepted())
+            applyIdentity(exchange(requireNotNull(claim.ticket), pending.nonce), privacyAccepted())
         }
     }
     fun login(password: String, accepted: Boolean) = perform {
@@ -396,9 +461,9 @@ internal class CustomerViewModel(
         if (accepted) load(null)
     }
     fun acceptPrivacy() = perform { mutable.value = mutable.value.copy(route = CustomerRoute.Home); load(null) }
-    fun declinePrivacy() = perform { repository.clearSession(); invalidatePushRegistration(); mutable.value = CustomerState(restoring = false) }
-    fun deleteAccount() = perform { repository.deleteAccount(); invalidatePushRegistration(); setupToken = null; mutable.value = CustomerState(restoring = false) }
-    fun logout() = perform { repository.logout(); invalidatePushRegistration(); mutable.value = CustomerState(restoring = false) }
+    fun declinePrivacy() = perform { suppressAutomaticSignin(); repository.clearSession(); invalidatePushRegistration(); mutable.value = CustomerState(restoring = false) }
+    fun deleteAccount() = perform { suppressAutomaticSignin(); repository.deleteAccount(); invalidatePushRegistration(); setupToken = null; mutable.value = CustomerState(restoring = false) }
+    fun logout() = perform { suppressAutomaticSignin(); repository.logout(); invalidatePushRegistration(); mutable.value = CustomerState(restoring = false) }
     private suspend fun load(id: String?) {
         val data = repository.dashboard(id)
         mutable.value = mutable.value.copy(data = data)

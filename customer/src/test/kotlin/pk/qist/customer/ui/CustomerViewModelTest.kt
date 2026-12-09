@@ -27,6 +27,7 @@ class CustomerViewModelTest {
         var lastNonce = ""
         override suspend fun localChallenge(nonce: String, phone: String?): DeviceChallenge { localRequests++; localPhone = phone; lastNonce = nonce; return DeviceChallenge("a".repeat(24), "2099-01-01T00:00:00.000Z") }
         override suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge { failure?.let { throw it }; remoteRequests++; lastNonce = nonce; return DeviceChallenge("b".repeat(24), "2099-01-01T00:00:00.000Z", "123") }
+        override suspend fun matchingChallenge(phone: String, nonce: String): DeviceChallenge = remoteChallenge(phone, nonce)
         override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim { claims++; return if (requestId.startsWith("a")) DeviceClaim("approved", "t".repeat(43), verifiedPhone, "A Customer") else remoteState }
         override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity { exchanges++; failure?.let { throw it }; return deviceIdentity }
         override suspend fun cancelDevice(requestId: String, nonce: String) { cancellations++ }
@@ -482,6 +483,52 @@ class CustomerViewModelTest {
     private class Locker(private val available: Boolean = true, private val approved: Boolean = true) : LockerAuthenticator {
         override suspend fun available() = available
         override suspend fun authenticate(requestId: String, nonce: String): Boolean = approved
+    }
+
+    @Test fun `fresh trusted phone signs in once but logout keeps manual login available`() = runTest(dispatcher) {
+        val repo = Repository().apply { deviceIdentity = DeviceIdentity("session") }
+        var first = true
+        val model = CustomerViewModel(repo, true, locker = Locker(),
+            consumeFirstSignin = { first.also { first = false } },
+            suppressAutomaticSignin = { first = false })
+        runCurrent()
+        assertEquals(CustomerRoute.Home, model.state.value.route)
+        assertEquals(1, repo.localRequests)
+        model.logout(); runCurrent()
+        val reopened = CustomerViewModel(repo, true, locker = Locker(), consumeFirstSignin = { first })
+        runCurrent()
+        assertEquals(CustomerRoute.Welcome, reopened.state.value.route)
+        reopened.begin()
+        reopened.askLockerSignin(); runCurrent()
+        assertTrue(reopened.state.value.lockerOffer)
+        assertEquals(1, repo.localRequests)
+    }
+
+    @Test fun `remote matching waits for a signed approval before exchanging`() = runTest(dispatcher) {
+        val repo = Repository().apply { deviceIdentity = DeviceIdentity("session") }
+        val model = CustomerViewModel(repo, true, numberMatching = true, clock = { testScheduler.currentTime })
+        runCurrent()
+        model.start("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Approval, model.state.value.route)
+        assertEquals("123", model.state.value.approvalNumber)
+        model.checkApproval(); runCurrent()
+        assertEquals(0, repo.exchanges)
+        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
+        model.checkApproval(); runCurrent()
+        assertEquals(CustomerRoute.Home, model.state.value.route)
+        assertEquals(1, repo.exchanges)
+    }
+
+    @Test fun `rejected remote matching never exchanges a ticket`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, numberMatching = true, clock = { testScheduler.currentTime })
+        runCurrent()
+        model.start("3001234567"); runCurrent()
+        repo.remoteState = DeviceClaim("denied")
+        model.checkApproval(); runCurrent()
+        assertTrue(model.state.value.approvalFinished)
+        assertNull(model.state.value.approvalNumber)
+        assertEquals(0, repo.exchanges)
     }
 
     @Test fun `dismissing Locker confirmation keeps OTP verification available`() = runTest(dispatcher) {

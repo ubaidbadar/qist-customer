@@ -71,6 +71,8 @@ internal data class AuthStart(val next: String, val retryAfterSeconds: Int)
 internal interface CustomerRepository {
     suspend fun localChallenge(nonce: String, phone: String? = null): DeviceChallenge = throw CustomerApiException(503, "Quick sign-in is unavailable.")
     suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
+    suspend fun matchingChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
+    suspend fun exchangeTrustedSession(ticket: String, nonce: String): DeviceIdentity = exchangeDevice(ticket, nonce)
     suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim = throw CustomerApiException(503, "Device approval is unavailable.")
     suspend fun verifyLockerCode(requestId: String, nonce: String, code: String): DeviceClaim = throw CustomerApiException(503, "Locker verification is unavailable.")
     suspend fun cancelDevice(requestId: String, nonce: String) = Unit
@@ -112,6 +114,12 @@ internal class HttpCustomerRepository(
         val response = request("auth/device/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce); put("method", "otp") })
         return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"))
     }
+    override suspend fun matchingChallenge(phone: String, nonce: String): DeviceChallenge {
+        val response = request("auth/device/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce); put("method", "match") })
+        val number = response.requiredText("number")
+        if (!number.matches(Regex("[0-9]{3}"))) throw CustomerResponseException("Invalid matching number.")
+        return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"), number)
+    }
     override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim {
         val response = request("auth/device/claim", body = buildJsonObject { put("requestId", requestId); put("nonce", nonce) })
         val state = response.requiredText("state")
@@ -129,8 +137,14 @@ internal class HttpCustomerRepository(
     override suspend fun cancelDevice(requestId: String, nonce: String) {
         request("auth/device/cancel", body = buildJsonObject { put("requestId", requestId); put("nonce", nonce) })
     }
-    override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity {
-        val response = request("auth/device/exchange", body = buildJsonObject { put("ticket", ticket); put("nonce", nonce) })
+    override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity = exchange(ticket, nonce, false)
+    override suspend fun exchangeTrustedSession(ticket: String, nonce: String): DeviceIdentity = exchange(ticket, nonce, true)
+
+    private suspend fun exchange(ticket: String, nonce: String, sessionOnly: Boolean): DeviceIdentity {
+        val response = request("auth/device/exchange", body = buildJsonObject {
+            put("ticket", ticket); put("nonce", nonce)
+            if (sessionOnly) put("sessionOnly", true)
+        })
         return when (response.requiredText("next")) {
             "session" -> {
                 val accessToken = response.requiredText("accessToken")
