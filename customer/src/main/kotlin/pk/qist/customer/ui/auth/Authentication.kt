@@ -58,7 +58,7 @@ internal fun Welcome(onLanguage: () -> Unit, onContinue: () -> Unit) {
                 Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(20.dp))
-            Text("Qist", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Text("Qist Customer", color = Color.White, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(24.dp))
             Text(copy("Your installments, always clear.", "آپ کی اقساط، ہمیشہ واضح."), color = Color.White,
                 style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
