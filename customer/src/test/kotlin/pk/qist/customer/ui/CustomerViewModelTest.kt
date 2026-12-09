@@ -23,6 +23,16 @@ class CustomerViewModelTest {
         var cancellations = 0
         var remoteState = DeviceClaim("pending")
         var deviceIdentity = DeviceIdentity("password", "03001234567", "proof")
+        var whatsappRequests = 0
+        var whatsappIdentity = DeviceIdentity("password", "03001234567", "proof")
+        override suspend fun whatsappChallenge(phone: String, nonce: String): DeviceChallenge {
+            whatsappRequests++; lastNonce = nonce
+            return DeviceChallenge("c".repeat(24), "2099-01-01T00:00:00.000Z")
+        }
+        override suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): DeviceIdentity {
+            verifiedNonce = nonce
+            return whatsappIdentity
+        }
         var verifiedNonce = ""
         var lastNonce = ""
         override suspend fun localChallenge(nonce: String, phone: String?): DeviceChallenge { localRequests++; localPhone = phone; lastNonce = nonce; return DeviceChallenge("a".repeat(24), "2099-01-01T00:00:00.000Z") }
@@ -167,6 +177,39 @@ class CustomerViewModelTest {
         model.savePassword("password123", true); runCurrent()
         assertEquals(CustomerRoute.Home, model.state.value.route); assertEquals(1, repo.logins); assertEquals(1, repo.reads)
     }
+    @Test fun `new customer uses WhatsApp then creates password before loading account`() = runTest(dispatcher) {
+        val repo = Repository().apply { status = AppAvailability(whatsappAvailable = true) }
+        val model = model(repo); runCurrent()
+        model.start("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Verify, model.state.value.route)
+        assertTrue(model.state.value.whatsappVerification)
+        assertEquals(1, repo.whatsappRequests)
+        assertEquals(0, repo.remoteRequests)
+        model.verify("123456"); runCurrent()
+        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
+        assertEquals(0, repo.reads)
+        model.savePassword("password123", true); runCurrent()
+        assertEquals(CustomerRoute.Home, model.state.value.route)
+        assertEquals(1, repo.logins)
+        assertEquals(1, repo.reads)
+    }
+
+    @Test fun `existing account can choose WhatsApp without resetting password`() = runTest(dispatcher) {
+        val repo = Repository().apply {
+            status = AppAvailability(whatsappAvailable = true)
+            next = "password"
+            whatsappIdentity = DeviceIdentity("session")
+        }
+        val model = model(repo); runCurrent()
+        model.start("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Password, model.state.value.route)
+        assertEquals(0, repo.whatsappRequests)
+        model.requestWhatsApp("3001234567"); runCurrent()
+        model.verify("123456"); runCurrent()
+        assertEquals(CustomerRoute.Home, model.state.value.route)
+        assertEquals(0, repo.logins)
+    }
+
     @Test fun `existing password bypasses OTP and loads only one overview`() = runTest(dispatcher) {
         val repo = Repository().apply { next = "password" }; val model = model(repo); runCurrent()
         model.start("3001234567"); runCurrent(); assertEquals(CustomerRoute.Password, model.state.value.route)

@@ -44,7 +44,7 @@ internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
         copy("Use the number your retailer registered.", "اپنے دکاندار کا رجسٹرڈ نمبر استعمال کریں۔"),
         copy("Continue", "جاری رکھیں"),
         model::back,
-        { if (state.whatsappAvailable) model.requestWhatsApp(phone) else model.start(phone) },
+        { model.start(phone) },
         footer = footer,
         bottomContent = {
             Spacer(Modifier.height(12.dp))
@@ -133,7 +133,10 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
                 Text(copy("Sign in another way", "دوسرے طریقے سے لاگ ان کریں"))
             }
         } else {
-            TextButton(onClick = { model.requestApproval(state.phone) }, enabled = !state.busy) {
+            TextButton(onClick = {
+                if (state.whatsappVerification && state.whatsappAvailable) model.requestWhatsApp(state.phone)
+                else model.requestApproval(state.phone)
+            }, enabled = !state.busy) {
                 Text(copy("Verify again", "دوبارہ تصدیق کریں"))
             }
         }
