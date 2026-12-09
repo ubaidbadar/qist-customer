@@ -71,6 +71,7 @@ internal data class AuthStart(val next: String, val retryAfterSeconds: Int)
 internal interface CustomerRepository {
     suspend fun localChallenge(nonce: String, phone: String? = null): DeviceChallenge = throw CustomerApiException(503, "Quick sign-in is unavailable.")
     suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
+    suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
     suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim = throw CustomerApiException(503, "Device approval is unavailable.")
     suspend fun verifyLockerCode(requestId: String, nonce: String, code: String): DeviceClaim = throw CustomerApiException(503, "Locker verification is unavailable.")
     suspend fun cancelDevice(requestId: String, nonce: String) = Unit
@@ -111,6 +112,12 @@ internal class HttpCustomerRepository(
     override suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge {
         val response = request("auth/device/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce); put("method", "otp") })
         return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"))
+    }
+    override suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge {
+        val response = request("auth/device/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce); put("method", "match") })
+        val number = response.requiredText("number")
+        if (!number.matches(Regex("[0-9]{3}"))) throw CustomerResponseException("Invalid number matching challenge.")
+        return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"), number)
     }
     override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim {
         val response = request("auth/device/claim", body = buildJsonObject { put("requestId", requestId); put("nonce", nonce) })

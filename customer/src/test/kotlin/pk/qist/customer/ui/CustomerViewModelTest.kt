@@ -27,6 +27,9 @@ class CustomerViewModelTest {
         var lastNonce = ""
         override suspend fun localChallenge(nonce: String, phone: String?): DeviceChallenge { localRequests++; localPhone = phone; lastNonce = nonce; return DeviceChallenge("a".repeat(24), "2099-01-01T00:00:00.000Z") }
         override suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge { failure?.let { throw it }; remoteRequests++; lastNonce = nonce; return DeviceChallenge("b".repeat(24), "2099-01-01T00:00:00.000Z", "123") }
+        override suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge {
+            remoteRequests++; lastNonce = nonce; return DeviceChallenge("b".repeat(24), "2099-01-01T00:00:00.000Z", "123")
+        }
         override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim { claims++; return if (requestId.startsWith("a")) DeviceClaim("approved", "t".repeat(43), verifiedPhone, "A Customer") else remoteState }
         override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity { exchanges++; failure?.let { throw it }; return deviceIdentity }
         override suspend fun cancelDevice(requestId: String, nonce: String) { cancellations++ }
@@ -582,6 +585,41 @@ class CustomerViewModelTest {
         assertEquals(CustomerRoute.Verify, rejectingModel.state.value.route)
         assertNotNull(rejectingModel.state.value.message)
         assertEquals(0, rejectingRepo.exchanges)
+    }
+
+    @Test fun `remote match waits for approval and exchanges only the approved ticket`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
+        runCurrent()
+        model.requestNumberMatch("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Match, model.state.value.route)
+        assertEquals("123", model.state.value.matchNumber)
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(0, repo.exchanges)
+        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
+        assertEquals(1, repo.exchanges)
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(1, repo.exchanges)
+    }
+
+    @Test fun `remote match rejection and cancellation cannot grant a session`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
+        runCurrent()
+        model.requestNumberMatch("3001234567"); runCurrent()
+        repo.remoteState = DeviceClaim("denied")
+        model.pollNumberMatch(); runCurrent()
+        assertNull(model.state.value.matchNumber)
+        assertEquals(0, repo.exchanges)
+        model.back()
+        model.requestNumberMatch("3001234567"); runCurrent()
+        model.back(); runCurrent()
+        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(0, repo.exchanges)
+        assertEquals(1, repo.cancellations)
     }
 
     @Test fun `remote OTP does not poll or exchange until code verification`() = runTest(dispatcher) {

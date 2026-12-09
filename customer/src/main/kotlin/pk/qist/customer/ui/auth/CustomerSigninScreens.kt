@@ -43,9 +43,16 @@ internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
         { model.start(phone) },
         footer = footer,
         bottomContent = {
+            Spacer(Modifier.height(12.dp))
+            AuthDivider()
+            Spacer(Modifier.height(12.dp))
+            AuthSecondaryAction(
+                label = copy("Approve on another Qist phone", "دوسرے قسط والے فون پر تصدیق کریں"),
+                icon = R.drawable.detail_bell,
+                onClick = { model.requestNumberMatch(phone) },
+                enabled = !state.busy && phone.matches(customerPhonePattern),
+            )
             if (state.lockerAvailable == true) {
-                Spacer(Modifier.height(12.dp))
-                AuthDivider()
                 Spacer(Modifier.height(12.dp))
                 AuthSecondaryAction(
                     label = copy("Sign in with Qist Lock app", "Qist Lock ایپ سے لاگ ان کریں"),
@@ -105,6 +112,13 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
                     )
                     Spacer(Modifier.height(12.dp))
                 }
+                AuthSecondaryAction(
+                    label = copy("Approve on another Qist phone", "دوسرے قسط والے فون پر تصدیق کریں"),
+                    icon = R.drawable.detail_bell,
+                    onClick = { model.requestNumberMatch(state.phone) },
+                    enabled = !state.busy,
+                )
+                Spacer(Modifier.height(12.dp))
                 AuthSecondaryAction(
                     label = copy("Get code in Qist Lock app", "Qist Lock ایپ میں کوڈ حاصل کریں"),
                     icon = R.drawable.detail_bell,

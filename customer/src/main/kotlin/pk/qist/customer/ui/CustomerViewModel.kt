@@ -46,6 +46,7 @@ internal data class CustomerState(
     val serviceGate: ServiceGate? = null,
     val checkingService: Boolean = false,
     val lockerAvailable: Boolean? = null,
+    val matchNumber: String? = null,
 )
 
 private data class PushRegistration(val token: String?)
@@ -60,7 +61,7 @@ internal class CustomerViewModel(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(CustomerState())
     val state = mutable.asStateFlow()
-    private data class PendingSignin(val requestId: String, val nonce: String, val until: Long)
+    private data class PendingSignin(val requestId: String, val nonce: String, val until: Long, val match: Boolean = false)
     private var pendingSignin: PendingSignin? = null
     private var localFallbackRoute = CustomerRoute.Phone
     private var setupToken: String? = null
@@ -296,6 +297,63 @@ internal class CustomerViewModel(
         }
         perform { createLockerCode(phone) }
     }
+    fun requestNumberMatch(phone: String) {
+        if (!phone.matches(customerPhonePattern)) {
+            mutable.value = mutable.value.copy(message = "Enter a valid mobile number starting with 3.")
+            return
+        }
+        perform {
+            val nonce = newSigninNonce()
+            val challenge = repository.matchChallenge("0$phone", nonce)
+            val number = challenge.number?.takeIf { it.matches(Regex("[0-9]{3}")) }
+                ?: throw CustomerResponseException("Invalid number matching challenge.")
+            abandonSignin()
+            setupToken = null
+            val expires = clock() + 180_000
+            pendingSignin = PendingSignin(challenge.requestId, nonce, expires, match = true)
+            mutable.value = mutable.value.copy(
+                route = CustomerRoute.Match, phone = phone, matchNumber = number, deadline = expires,
+                passwordAvailable = mutable.value.phone == phone && mutable.value.passwordAvailable,
+                phoneNotRegistered = false, message = null,
+            )
+        }
+    }
+
+    fun pollNumberMatch() {
+        val pending = pendingSignin ?: return
+        if (!pending.match || mutable.value.route != CustomerRoute.Match || mutable.value.busy) return
+        if (clock() >= pending.until) {
+            abandonSignin()
+            mutable.value = mutable.value.copy(matchNumber = null, message = "This request expired. Start a new sign-in.")
+            return
+        }
+        perform {
+            val claim = try {
+                repository.claimDevice(pending.requestId, pending.nonce)
+            } catch (error: CustomerApiException) {
+                if (error.status != 401) throw error
+                pendingSignin = null
+                mutable.value = mutable.value.copy(matchNumber = null, message = "This request is no longer available.")
+                return@perform
+            }
+            when (claim.state) {
+                "pending" -> Unit
+                "denied" -> {
+                    pendingSignin = null
+                    mutable.value = mutable.value.copy(matchNumber = null, message = "The sign-in request was rejected. Start a new sign-in.")
+                }
+                "approved" -> {
+                    if (claim.phone != "0${mutable.value.phone}") throw CustomerResponseException("The request belongs to another number.")
+                    val ticket = claim.ticket ?: throw CustomerResponseException("Missing sign-in proof.")
+                    pendingSignin = null
+                    mutable.value = mutable.value.copy(matchNumber = null)
+                    applyIdentity(repository.exchangeDevice(ticket, pending.nonce), privacyAccepted())
+                }
+                else -> throw CustomerResponseException("Invalid sign-in state.")
+            }
+        }
+    }
+
     private suspend fun createLockerCode(phone: String) {
         val nonce = newSigninNonce()
         val challenge = repository.remoteChallenge("0$phone", nonce)
@@ -341,12 +399,12 @@ internal class CustomerViewModel(
         if (!returningToCode) abandonSignin()
         setupToken = null
         val next = when (mutable.value.route) {
-            CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.SetPassword -> CustomerRoute.Phone
+            CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.Match, CustomerRoute.SetPassword -> CustomerRoute.Phone
             CustomerRoute.QuickSignin -> localFallbackRoute
             CustomerRoute.Phone -> CustomerRoute.Welcome
             else -> CustomerRoute.Welcome
         }
-        mutable.value = mutable.value.copy(route = next, message = null)
+        mutable.value = mutable.value.copy(route = next, message = null, matchNumber = null)
     }
     fun start(phone: String) {
         if (!phone.matches(customerPhonePattern)) {
@@ -381,7 +439,8 @@ internal class CustomerViewModel(
     fun verify(code: String) {
         val pending = pendingSignin ?: return
         val now = clock()
-        if (now < mutable.value.verifyBlockedUntil || !code.matches(customerVerificationCodePattern)) return
+        if (pending.match || mutable.value.route != CustomerRoute.Verify ||
+            now < mutable.value.verifyBlockedUntil || !code.matches(customerVerificationCodePattern)) return
         if (now >= pending.until) { mutable.value = mutable.value.copy(message = "This code expired. Request a new code."); return }
         perform {
             val claim = repository.verifyLockerCode(pending.requestId, pending.nonce, code)
