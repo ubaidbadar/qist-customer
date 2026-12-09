@@ -20,6 +20,13 @@ internal class CustomerPreferences(context: Context) {
     val hasAcceptedPrivacy: Boolean
         get() = privacy.getBoolean("accepted_api_v1", false)
 
+    /** A fresh installation gets one automatic trusted-phone attempt. Explicit logout stays logged out. */
+    fun claimAutomaticLockerSignin(): Boolean {
+        if (privacy.getBoolean("locker_auto_signin_consumed", false)) return false
+        // Persist before beginning authentication; a process restart must not replay the attempt.
+        return privacy.edit().putBoolean("locker_auto_signin_consumed", true).commit()
+    }
+
     val notificationsEnabled: Boolean
         get() = notifications.getBoolean("enabled", false)
 

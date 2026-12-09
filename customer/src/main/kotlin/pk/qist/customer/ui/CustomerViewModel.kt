@@ -55,6 +55,7 @@ internal class CustomerViewModel(
     private val acceptedPrivacy: Boolean,
     private val locker: LockerAuthenticator? = null,
     private val privacyAccepted: () -> Boolean = { acceptedPrivacy },
+    private val claimAutomaticSignin: suspend () -> Boolean = { false },
     private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) : ViewModel() {
     private val mutable = MutableStateFlow(CustomerState())
@@ -76,10 +77,21 @@ internal class CustomerViewModel(
         checkServiceStatus()
         perform {
             val restored = repository.restore()
-            mutable.value = mutable.value.copy(restoring = false)
+            val firstAttempt = claimAutomaticSignin()
             if (restored) {
-                mutable.value = mutable.value.copy(route = if (acceptedPrivacy) CustomerRoute.Home else CustomerRoute.Consent)
+                mutable.value = mutable.value.copy(restoring = false,
+                    route = if (acceptedPrivacy) CustomerRoute.Home else CustomerRoute.Consent)
                 if (acceptedPrivacy) load(null)
+            } else {
+                val available = if (firstAttempt && locker != null) {
+                    try { locker.available() }
+                    catch (error: CancellationException) { throw error }
+                    catch (_: IOException) { false }
+                    catch (_: SecurityException) { false }
+                } else false
+                mutable.value = mutable.value.copy(restoring = false,
+                    lockerAvailable = if (firstAttempt) available else null)
+                if (available && mutable.value.serviceGate == null) attemptLocal(privacyAccepted())
             }
         }
     }

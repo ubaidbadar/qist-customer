@@ -40,7 +40,10 @@ internal fun CustomerShell() {
             overviewCache = BoundOverviewCache(storage), appVersionCode = BuildConfig.VERSION_CODE.toLong()),
             preferences.hasAcceptedPrivacy,
             locker = pk.qist.customer.platform.AndroidLockerAuthenticator(context),
-            privacyAccepted = { preferences.hasAcceptedPrivacy })
+            privacyAccepted = { preferences.hasAcceptedPrivacy },
+            claimAutomaticSignin = {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { preferences.claimAutomaticLockerSignin() }
+            })
     }
     val state by model.state.collectAsStateWithLifecycle()
     CustomerPushBinding(state.route == CustomerRoute.Home, preferences, model)

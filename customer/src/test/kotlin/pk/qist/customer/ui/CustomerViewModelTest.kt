@@ -69,6 +69,31 @@ class CustomerViewModelTest {
         val repo = Repository(); val model = model(repo); runCurrent()
         assertEquals(CustomerRoute.Welcome, model.state.value.route); assertEquals(0, repo.reads)
     }
+    @Test fun `first eligible launch uses trusted Locker without confirmation`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, locker = Locker(), claimAutomaticSignin = { true })
+        runCurrent()
+        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
+        assertFalse(model.state.value.lockerOffer)
+        assertEquals(1, repo.localRequests)
+        assertEquals(1, repo.exchanges)
+    }
+
+    @Test fun `returning logged out installation waits for manual sign in`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, locker = Locker())
+        runCurrent()
+        assertEquals(CustomerRoute.Welcome, model.state.value.route)
+        assertEquals(0, repo.localRequests)
+        model.begin()
+        model.askLockerSignin()
+        runCurrent()
+        assertTrue(model.state.value.lockerOffer)
+        model.confirmLockerSignin()
+        runCurrent()
+        assertEquals(1, repo.exchanges)
+    }
+
     @Test fun `get started opens phone entry and phone back returns to welcome`() = runTest(dispatcher) {
         val repo = Repository()
         val model = model(repo); runCurrent()
