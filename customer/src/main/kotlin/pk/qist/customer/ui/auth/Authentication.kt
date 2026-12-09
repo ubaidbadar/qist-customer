@@ -58,7 +58,7 @@ internal fun Welcome(onLanguage: () -> Unit, onContinue: () -> Unit) {
                 Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(20.dp))
-            Text("Qist", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Text("Qist Customer", color = Color.White, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(24.dp))
             Text(copy("Your installments, always clear.", "آپ کی اقساط، ہمیشہ واضح."), color = Color.White,
                 style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
@@ -281,11 +281,12 @@ private fun rememberRemainingSeconds(deadline: Long, clock: () -> Long = { Syste
 
 @Composable
 internal fun VerificationScreen(phone: String, code: String, busy: Boolean, message: String?, codeRejected: Boolean,
-    resendAt: Long, blockedUntil: Long, onBack: () -> Unit, onVerify: () -> Unit, onCode: (String) -> Unit, onResend: () -> Unit, clock: () -> Long = { SystemClock.elapsedRealtime() }, extra: @Composable ColumnScope.() -> Unit = {}) {
+    resendAt: Long, blockedUntil: Long, onBack: () -> Unit, onVerify: () -> Unit, onCode: (String) -> Unit, onResend: () -> Unit, clock: () -> Long = { SystemClock.elapsedRealtime() }, whatsapp: Boolean = false, extra: @Composable ColumnScope.() -> Unit = {}) {
     val remaining = rememberRemainingSeconds(blockedUntil, clock)
     val blocked by remember(remaining) { derivedStateOf { remaining.value > 0 } }
     AuthScreen(copy("Enter your code", "اپنا کوڈ درج کریں"),
-        copy("Enter the 6-digit code shown in Qist Lock on your financed phone.", "اپنے قسط والے فون پر Qist Lock میں دکھایا گیا ۶ ہندسوں کا کوڈ درج کریں۔"),
+        if (whatsapp) copy("Enter the 6-digit code sent to your WhatsApp number.", "اپنے واٹس ایپ نمبر پر بھیجا گیا ۶ ہندسوں کا کوڈ درج کریں۔")
+        else copy("Enter the 6-digit code shown in Qist Lock on your financed phone.", "اپنے قسط والے فون پر Qist Lock میں دکھایا گیا ۶ ہندسوں کا کوڈ درج کریں۔"),
         copy("Verify", "تصدیق کریں"), onBack, onVerify, busy = busy, enabled = code.length == 6 && !blocked) {
         CodeField(code, error = codeRejected, enabled = !busy && !blocked, onChange = onCode)
         Spacer(Modifier.height(20.dp))

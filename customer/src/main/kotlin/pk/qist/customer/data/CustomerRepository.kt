@@ -59,7 +59,7 @@ internal class CustomerApiException(val status: Int, message: String, val code: 
 internal class CustomerResponseException(message: String) : IOException(message)
 internal class CustomerNetworkException(cause: IOException) : IOException("Could not connect", cause)
 internal enum class ServiceGate { Maintenance }
-internal data class AppAvailability(val maintenance: Boolean = false) {
+internal data class AppAvailability(val maintenance: Boolean = false, val whatsappAvailable: Boolean = false) {
     fun gate(): ServiceGate? = when {
         maintenance -> ServiceGate.Maintenance
         else -> null
@@ -71,8 +71,9 @@ internal data class AuthStart(val next: String, val retryAfterSeconds: Int)
 internal interface CustomerRepository {
     suspend fun localChallenge(nonce: String, phone: String? = null): DeviceChallenge = throw CustomerApiException(503, "Quick sign-in is unavailable.")
     suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
-    suspend fun matchingChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
-    suspend fun exchangeTrustedSession(ticket: String, nonce: String): DeviceIdentity = exchangeDevice(ticket, nonce)
+    suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "Device approval is unavailable.")
+    suspend fun whatsappChallenge(phone: String, nonce: String): DeviceChallenge = throw CustomerApiException(503, "WhatsApp sign-in is unavailable.")
+    suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): DeviceIdentity = throw CustomerApiException(503, "WhatsApp sign-in is unavailable.")
     suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim = throw CustomerApiException(503, "Device approval is unavailable.")
     suspend fun verifyLockerCode(requestId: String, nonce: String, code: String): DeviceClaim = throw CustomerApiException(503, "Locker verification is unavailable.")
     suspend fun cancelDevice(requestId: String, nonce: String) = Unit
@@ -114,11 +115,37 @@ internal class HttpCustomerRepository(
         val response = request("auth/device/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce); put("method", "otp") })
         return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"))
     }
-    override suspend fun matchingChallenge(phone: String, nonce: String): DeviceChallenge {
+    override suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge {
         val response = request("auth/device/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce); put("method", "match") })
         val number = response.requiredText("number")
-        if (!number.matches(Regex("[0-9]{3}"))) throw CustomerResponseException("Invalid matching number.")
+        if (!number.matches(Regex("[0-9]{3}"))) throw CustomerResponseException("Invalid number matching challenge.")
         return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"), number)
+    }
+    override suspend fun whatsappChallenge(phone: String, nonce: String): DeviceChallenge {
+        val response = request("auth/whatsapp/request", body = buildJsonObject { put("phone", phone); put("nonce", nonce) })
+        return DeviceChallenge(response.requiredText("requestId"), response.requiredText("expiresAt"))
+    }
+    override suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): DeviceIdentity {
+        val response = request("auth/whatsapp/verify", body = buildJsonObject {
+            put("requestId", requestId); put("nonce", nonce); put("code", code); put("passwordSetup", true)
+        })
+        return when (response.requiredText("next")) {
+            "password" -> {
+                val phone = response.requiredText("phone")
+                val proof = response.requiredText("setupToken")
+                if (!phone.matches(Regex("03[0-9]{9}")) || !proof.matches(Regex("[A-Za-z0-9_-]{43}")))
+                    throw CustomerResponseException("Invalid password setup proof.")
+                DeviceIdentity("password", phone, proof)
+            }
+            "session" -> {
+                val accessToken = response.requiredText("accessToken")
+                session.save(accessToken, response.requiredText("expiresAt"))
+                token = accessToken
+                overviewCache?.clear()
+                DeviceIdentity("session")
+            }
+            else -> throw CustomerResponseException("Invalid WhatsApp sign-in response.")
+        }
     }
     override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim {
         val response = request("auth/device/claim", body = buildJsonObject { put("requestId", requestId); put("nonce", nonce) })
@@ -137,14 +164,8 @@ internal class HttpCustomerRepository(
     override suspend fun cancelDevice(requestId: String, nonce: String) {
         request("auth/device/cancel", body = buildJsonObject { put("requestId", requestId); put("nonce", nonce) })
     }
-    override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity = exchange(ticket, nonce, false)
-    override suspend fun exchangeTrustedSession(ticket: String, nonce: String): DeviceIdentity = exchange(ticket, nonce, true)
-
-    private suspend fun exchange(ticket: String, nonce: String, sessionOnly: Boolean): DeviceIdentity {
-        val response = request("auth/device/exchange", body = buildJsonObject {
-            put("ticket", ticket); put("nonce", nonce)
-            if (sessionOnly) put("sessionOnly", true)
-        })
+    override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity {
+        val response = request("auth/device/exchange", body = buildJsonObject { put("ticket", ticket); put("nonce", nonce); put("sessionOnly", true) })
         return when (response.requiredText("next")) {
             "session" -> {
                 val accessToken = response.requiredText("accessToken")
@@ -193,7 +214,8 @@ internal class HttpCustomerRepository(
     override suspend fun availability(): AppAvailability {
         val response = request("config", timeoutSeconds = 5)
         return AppAvailability(
-            (response["maintenance"] as? JsonPrimitive)?.booleanOrNull ?: throw CustomerResponseException("Invalid app configuration"))
+            (response["maintenance"] as? JsonPrimitive)?.booleanOrNull ?: throw CustomerResponseException("Invalid app configuration"),
+            (response["whatsappAvailable"] as? JsonPrimitive)?.booleanOrNull ?: false)
     }
     override suspend fun dashboard(contractId: String?): DashboardSample = withContext(Dispatchers.IO) {
         val owner = token ?: throw CustomerApiException(401, "Please sign in again.")

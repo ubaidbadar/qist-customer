@@ -27,7 +27,7 @@ internal fun AboutScreen(busy: Boolean, error: String?, onBack: () -> Unit, onTe
                     Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize())
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("Qist", style = MaterialTheme.typography.headlineMedium)
+                Text("Qist Customer", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(4.dp))
                 Caption(copy("Version ${BuildConfig.VERSION_NAME}", "ورژن ${BuildConfig.VERSION_NAME}"))
             }

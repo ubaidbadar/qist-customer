@@ -23,11 +23,23 @@ class CustomerViewModelTest {
         var cancellations = 0
         var remoteState = DeviceClaim("pending")
         var deviceIdentity = DeviceIdentity("password", "03001234567", "proof")
+        var whatsappRequests = 0
+        var whatsappIdentity = DeviceIdentity("password", "03001234567", "proof")
+        override suspend fun whatsappChallenge(phone: String, nonce: String): DeviceChallenge {
+            whatsappRequests++; lastNonce = nonce
+            return DeviceChallenge("c".repeat(24), "2099-01-01T00:00:00.000Z")
+        }
+        override suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): DeviceIdentity {
+            verifiedNonce = nonce
+            return whatsappIdentity
+        }
         var verifiedNonce = ""
         var lastNonce = ""
         override suspend fun localChallenge(nonce: String, phone: String?): DeviceChallenge { localRequests++; localPhone = phone; lastNonce = nonce; return DeviceChallenge("a".repeat(24), "2099-01-01T00:00:00.000Z") }
         override suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge { failure?.let { throw it }; remoteRequests++; lastNonce = nonce; return DeviceChallenge("b".repeat(24), "2099-01-01T00:00:00.000Z", "123") }
-        override suspend fun matchingChallenge(phone: String, nonce: String): DeviceChallenge = remoteChallenge(phone, nonce)
+        override suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge {
+            remoteRequests++; lastNonce = nonce; return DeviceChallenge("b".repeat(24), "2099-01-01T00:00:00.000Z", "123")
+        }
         override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim { claims++; return if (requestId.startsWith("a")) DeviceClaim("approved", "t".repeat(43), verifiedPhone, "A Customer") else remoteState }
         override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity { exchanges++; failure?.let { throw it }; return deviceIdentity }
         override suspend fun cancelDevice(requestId: String, nonce: String) { cancellations++ }
@@ -70,6 +82,31 @@ class CustomerViewModelTest {
         val repo = Repository(); val model = model(repo); runCurrent()
         assertEquals(CustomerRoute.Welcome, model.state.value.route); assertEquals(0, repo.reads)
     }
+    @Test fun `first eligible launch uses trusted Locker without confirmation`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, locker = Locker(), claimAutomaticSignin = { true })
+        runCurrent()
+        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
+        assertFalse(model.state.value.lockerOffer)
+        assertEquals(1, repo.localRequests)
+        assertEquals(1, repo.exchanges)
+    }
+
+    @Test fun `returning logged out installation waits for manual sign in`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, locker = Locker())
+        runCurrent()
+        assertEquals(CustomerRoute.Welcome, model.state.value.route)
+        assertEquals(0, repo.localRequests)
+        model.begin()
+        model.askLockerSignin()
+        runCurrent()
+        assertTrue(model.state.value.lockerOffer)
+        model.confirmLockerSignin()
+        runCurrent()
+        assertEquals(1, repo.exchanges)
+    }
+
     @Test fun `get started opens phone entry and phone back returns to welcome`() = runTest(dispatcher) {
         val repo = Repository()
         val model = model(repo); runCurrent()
@@ -140,6 +177,39 @@ class CustomerViewModelTest {
         model.savePassword("password123", true); runCurrent()
         assertEquals(CustomerRoute.Home, model.state.value.route); assertEquals(1, repo.logins); assertEquals(1, repo.reads)
     }
+    @Test fun `new customer uses WhatsApp then creates password before loading account`() = runTest(dispatcher) {
+        val repo = Repository().apply { status = AppAvailability(whatsappAvailable = true) }
+        val model = model(repo); runCurrent()
+        model.start("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Verify, model.state.value.route)
+        assertTrue(model.state.value.whatsappVerification)
+        assertEquals(1, repo.whatsappRequests)
+        assertEquals(0, repo.remoteRequests)
+        model.verify("123456"); runCurrent()
+        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
+        assertEquals(0, repo.reads)
+        model.savePassword("password123", true); runCurrent()
+        assertEquals(CustomerRoute.Home, model.state.value.route)
+        assertEquals(1, repo.logins)
+        assertEquals(1, repo.reads)
+    }
+
+    @Test fun `existing account can choose WhatsApp without resetting password`() = runTest(dispatcher) {
+        val repo = Repository().apply {
+            status = AppAvailability(whatsappAvailable = true)
+            next = "password"
+            whatsappIdentity = DeviceIdentity("session")
+        }
+        val model = model(repo); runCurrent()
+        model.start("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Password, model.state.value.route)
+        assertEquals(0, repo.whatsappRequests)
+        model.requestWhatsApp("3001234567"); runCurrent()
+        model.verify("123456"); runCurrent()
+        assertEquals(CustomerRoute.Home, model.state.value.route)
+        assertEquals(0, repo.logins)
+    }
+
     @Test fun `existing password bypasses OTP and loads only one overview`() = runTest(dispatcher) {
         val repo = Repository().apply { next = "password" }; val model = model(repo); runCurrent()
         model.start("3001234567"); runCurrent(); assertEquals(CustomerRoute.Password, model.state.value.route)
@@ -485,52 +555,6 @@ class CustomerViewModelTest {
         override suspend fun authenticate(requestId: String, nonce: String): Boolean = approved
     }
 
-    @Test fun `fresh trusted phone signs in once but logout keeps manual login available`() = runTest(dispatcher) {
-        val repo = Repository().apply { deviceIdentity = DeviceIdentity("session") }
-        var first = true
-        val model = CustomerViewModel(repo, true, locker = Locker(),
-            consumeFirstSignin = { first.also { first = false } },
-            suppressAutomaticSignin = { first = false })
-        runCurrent()
-        assertEquals(CustomerRoute.Home, model.state.value.route)
-        assertEquals(1, repo.localRequests)
-        model.logout(); runCurrent()
-        val reopened = CustomerViewModel(repo, true, locker = Locker(), consumeFirstSignin = { first })
-        runCurrent()
-        assertEquals(CustomerRoute.Welcome, reopened.state.value.route)
-        reopened.begin()
-        reopened.askLockerSignin(); runCurrent()
-        assertTrue(reopened.state.value.lockerOffer)
-        assertEquals(1, repo.localRequests)
-    }
-
-    @Test fun `remote matching waits for a signed approval before exchanging`() = runTest(dispatcher) {
-        val repo = Repository().apply { deviceIdentity = DeviceIdentity("session") }
-        val model = CustomerViewModel(repo, true, numberMatching = true, clock = { testScheduler.currentTime })
-        runCurrent()
-        model.start("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Approval, model.state.value.route)
-        assertEquals("123", model.state.value.approvalNumber)
-        model.checkApproval(); runCurrent()
-        assertEquals(0, repo.exchanges)
-        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
-        model.checkApproval(); runCurrent()
-        assertEquals(CustomerRoute.Home, model.state.value.route)
-        assertEquals(1, repo.exchanges)
-    }
-
-    @Test fun `rejected remote matching never exchanges a ticket`() = runTest(dispatcher) {
-        val repo = Repository()
-        val model = CustomerViewModel(repo, true, numberMatching = true, clock = { testScheduler.currentTime })
-        runCurrent()
-        model.start("3001234567"); runCurrent()
-        repo.remoteState = DeviceClaim("denied")
-        model.checkApproval(); runCurrent()
-        assertTrue(model.state.value.approvalFinished)
-        assertNull(model.state.value.approvalNumber)
-        assertEquals(0, repo.exchanges)
-    }
-
     @Test fun `dismissing Locker confirmation keeps OTP verification available`() = runTest(dispatcher) {
         val repo = Repository()
         val model = CustomerViewModel(repo, true, locker = Locker(), clock = { testScheduler.currentTime })
@@ -604,6 +628,41 @@ class CustomerViewModelTest {
         assertEquals(CustomerRoute.Verify, rejectingModel.state.value.route)
         assertNotNull(rejectingModel.state.value.message)
         assertEquals(0, rejectingRepo.exchanges)
+    }
+
+    @Test fun `remote match waits for approval and exchanges only the approved ticket`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
+        runCurrent()
+        model.requestNumberMatch("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Match, model.state.value.route)
+        assertEquals("123", model.state.value.matchNumber)
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(0, repo.exchanges)
+        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
+        assertEquals(1, repo.exchanges)
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(1, repo.exchanges)
+    }
+
+    @Test fun `remote match rejection and cancellation cannot grant a session`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
+        runCurrent()
+        model.requestNumberMatch("3001234567"); runCurrent()
+        repo.remoteState = DeviceClaim("denied")
+        model.pollNumberMatch(); runCurrent()
+        assertNull(model.state.value.matchNumber)
+        assertEquals(0, repo.exchanges)
+        model.back()
+        model.requestNumberMatch("3001234567"); runCurrent()
+        model.back(); runCurrent()
+        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
+        model.pollNumberMatch(); runCurrent()
+        assertEquals(0, repo.exchanges)
+        assertEquals(1, repo.cancellations)
     }
 
     @Test fun `remote OTP does not poll or exchange until code verification`() = runTest(dispatcher) {
