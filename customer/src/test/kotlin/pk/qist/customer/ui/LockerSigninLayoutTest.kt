@@ -35,7 +35,7 @@ class LockerSigninLayoutTest {
                 }
             }
         }
-        compose.onNodeWithText("Qist").assertIsDisplayed()
+        compose.onNodeWithText("Qist Customer").assertIsDisplayed()
         compose.onNodeWithText("Get started").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, started) }
     }
