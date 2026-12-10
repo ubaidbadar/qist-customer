@@ -100,16 +100,20 @@ internal fun DocumentsScreen(contractId: String, retailer: String, onBack: () ->
         onConfirm = { model.remove(item); removing = null }, onDismiss = { removing = null }) }
 }
 
+private data class DocumentFormValues(val category: String, val requestId: String? = null, val selected: Uri? = null, val consent: Boolean = false)
+
 @Composable
 private fun DocumentSubmission(data: CustomerDocuments, busy: Boolean, enqueue: (Uri, String, String?, String?, () -> Unit) -> Unit, replacement: CustomerDocument? = null) {
-    var open by remember { mutableStateOf(false) }
-    var category by remember { mutableStateOf(replacement?.category ?: "phone_box") }
-    var requestId by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<Uri?>(null) }
-    var consent by remember { mutableStateOf(false) }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected = it }
-    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected = it }
-    if (!open) { OutlinedButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (replacement == null) "Add a document" else "Replace this document") }; return }
+    val overlay = rememberCustomerOverlay()
+    val form = rememberCustomerForm(DocumentFormValues(replacement?.category ?: "phone_box"), identity = replacement?.id) {
+        it.selected != null && it.consent
+    }
+    val values = form.value
+    val (category, requestId, selected, consent) = values
+    fun clearSelection() { form.update(form.value.copy(selected = null, consent = false)); overlay.close() }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { form.update(form.value.copy(selected = it)) }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { form.update(form.value.copy(selected = it)) }
+    if (!overlay.visible) { OutlinedButton(onClick = overlay::open, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (replacement == null) "Add a document" else "Replace this document") }; return }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (replacement == null) "New document" else "Replace ${replacement.label}", style = MaterialTheme.typography.titleMedium)
         if (replacement == null) {
@@ -117,8 +121,8 @@ private fun DocumentSubmission(data: CustomerDocuments, busy: Boolean, enqueue: 
             Box {
                 OutlinedButton(onClick = { expanded = true }, enabled = !busy) { Text(documentLabels[category] ?: "Document") }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    documentLabels.filterKeys { !it.startsWith("guarantor") }.forEach { (key, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { category = key; requestId = null; expanded = false }) }
-                    data.requests.forEach { request -> DropdownMenuItem(text = { Text("Requested: ${documentLabels[request.category] ?: "Document"}") }, onClick = { category = request.category; requestId = request.id; expanded = false }) }
+                    documentLabels.filterKeys { !it.startsWith("guarantor") }.forEach { (key, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { form.update(form.value.copy(category = key, requestId = null)); expanded = false }) }
+                    data.requests.forEach { request -> DropdownMenuItem(text = { Text("Requested: ${documentLabels[request.category] ?: "Document"}") }, onClick = { form.update(form.value.copy(category = request.category, requestId = request.id)); expanded = false }) }
                 }
             }
         }
@@ -128,10 +132,10 @@ private fun DocumentSubmission(data: CustomerDocuments, busy: Boolean, enqueue: 
         if (selected != null) Caption("File selected · up to ${data.maxBytes / (1024 * 1024)} MB")
         Caption(data.notice)
         Row(Modifier.fillMaxWidth()) {
-            Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !busy)
+            Checkbox(checked = consent, onCheckedChange = { form.update(form.value.copy(consent = it)) }, enabled = !busy)
             Text("I have permission to share this document with this retailer for this plan.", modifier = Modifier.weight(1f).padding(top = 12.dp))
         }
-        Button(onClick = { val uri = selected ?: return@Button; enqueue(uri, category, requestId, replacement?.id) { selected = null; consent = false; open = false } }, enabled = selected != null && consent && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Preparing securely…" else "Submit for staff review") }
-        TextButton(onClick = { selected = null; consent = false; open = false }, enabled = !busy) { Text("Cancel") }
+        Button(onClick = { form.submit(busy) { input -> input.selected?.let { uri -> enqueue(uri, input.category, input.requestId, replacement?.id, ::clearSelection) } } }, enabled = form.isValid && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Preparing securely…" else "Submit for staff review") }
+        TextButton(onClick = ::clearSelection, enabled = !busy) { Text("Cancel") }
     }
 }

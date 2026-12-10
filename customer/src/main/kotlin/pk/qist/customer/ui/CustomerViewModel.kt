@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
+import pk.qist.customer.ui.state.RequestSlot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,8 +56,8 @@ internal class CustomerViewModel(
     private var pendingSignin: PendingSignin? = null
     private var setupToken: String? = null
     private var pendingRealtime = false
-    private var operation: Job? = null
-    private var operationVersion = 0L
+    private val operation = RequestSlot(viewModelScope)
+    private var lockerAvailabilityJob: Job? = null
     private var backgroundOperation = false
     private val pushSync = Mutex()
     private var pushRegistration: PushRegistration? = null
@@ -97,56 +97,53 @@ internal class CustomerViewModel(
     private fun perform(background: Boolean = false, block: suspend () -> Unit) {
         if (mutable.value.busy) return
         if (backgroundOperation && background) return
-        val previous = operation.takeIf { backgroundOperation }
-        // User actions supersede automatic reads. An old coroutine must not clear a newer action's state.
-        val version = ++operationVersion
-        backgroundOperation = background
-        previous?.cancel()
-        mutable.value = mutable.value.copy(busy = !background, message = null)
-        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                block()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: CustomerApiException) {
-                val gate = when (error.code) {
-                    "MAINTENANCE_MODE" -> ServiceGate.Maintenance
-                    else -> null
+        val replace = backgroundOperation
+        operation.start(
+            replace = replace,
+            onStart = {
+                backgroundOperation = background
+                mutable.value = mutable.value.copy(busy = !background, message = null)
+            },
+            onFailure = { error ->
+                when (error) {
+                    is CustomerApiException -> {
+                        val gate = when (error.code) {
+                            "MAINTENANCE_MODE" -> ServiceGate.Maintenance
+                            else -> null
+                        }
+                        if (gate != null) mutable.value = mutable.value.copy(serviceGate = gate)
+                        if (error.status == 401 && (mutable.value.route in listOf(CustomerRoute.Home, CustomerRoute.Consent) || mutable.value.restoring)) {
+                            repository.clearSession()
+                            invalidatePushRegistration()
+                            mutable.value = mutable.value.copy(route = CustomerRoute.SessionExpired, data = null, phone = "")
+                        }
+                        if (mutable.value.route == CustomerRoute.Verify && error.status == 429 && error.retryAfterSeconds > 0) {
+                            mutable.value = mutable.value.copy(verifyBlockedUntil = clock() + error.retryAfterSeconds * 1000,
+                                codeRejected = false)
+                        } else if (mutable.value.route == CustomerRoute.Verify && error.code == "OTP_CODE_INVALID") {
+                            mutable.value = mutable.value.copy(codeRejected = true)
+                        }
+                        mutable.value = mutable.value.copy(message = error.message)
+                    }
+                    is CustomerNetworkException -> {
+                        val saved = mutable.value.data
+                        mutable.value = mutable.value.copy(data = saved?.copy(fromCache = true), message = if (saved == null)
+                            "Could not connect. Check your internet and try again." else "Could not connect. Showing saved data where available.")
+                    }
+                    is CustomerResponseException -> invalidResponse()
+                    is IOException -> mutable.value = mutable.value.copy(message = "Could not connect. Check your internet and try again.")
+                    is java.security.GeneralSecurityException -> mutable.value = mutable.value.copy(message = "Could not securely save your session. Please try again.")
+                    is NoSuchElementException, is java.text.ParseException, is IllegalArgumentException -> invalidResponse()
+                    else -> throw error
                 }
-                if (gate != null) mutable.value = mutable.value.copy(serviceGate = gate)
-                if (error.status == 401 && (mutable.value.route in listOf(CustomerRoute.Home, CustomerRoute.Consent) || mutable.value.restoring)) {
-                    repository.clearSession()
-                    invalidatePushRegistration()
-                    mutable.value = mutable.value.copy(route = CustomerRoute.SessionExpired, data = null, phone = "")
-                }
-                if (mutable.value.route == CustomerRoute.Verify && error.status == 429 && error.retryAfterSeconds > 0) {
-                    mutable.value = mutable.value.copy(verifyBlockedUntil = clock() + error.retryAfterSeconds * 1000,
-                        codeRejected = false)
-                } else if (mutable.value.route == CustomerRoute.Verify && error.code == "OTP_CODE_INVALID") {
-                    mutable.value = mutable.value.copy(codeRejected = true)
-                }
-                mutable.value = mutable.value.copy(message = error.message)
-            } catch (_: CustomerNetworkException) {
-                val saved = mutable.value.data
-                mutable.value = mutable.value.copy(data = saved?.copy(fromCache = true), message = if (saved == null)
-                    "Could not connect. Check your internet and try again." else "Could not connect. Showing saved data where available.")
-            } catch (_: CustomerResponseException) { invalidResponse()
-            } catch (_: IOException) { mutable.value = mutable.value.copy(message = "Could not connect. Check your internet and try again.")
-            } catch (_: java.security.GeneralSecurityException) { mutable.value = mutable.value.copy(message = "Could not securely save your session. Please try again.")
-            } catch (_: NoSuchElementException) { invalidResponse()
-            } catch (_: java.text.ParseException) { invalidResponse()
-            } catch (_: IllegalArgumentException) { invalidResponse()
-            } finally {
-                if (version == operationVersion) {
-                    operation = null
-                    backgroundOperation = false
-                    mutable.value = mutable.value.copy(busy = false, restoring = false, switchingPlan = false, refreshing = false)
-                    if (pendingRealtime) { pendingRealtime = false; if (mutable.value.route == CustomerRoute.Home) refreshOverview() }
-                }
-            }
-        }
-        operation = job
-        job.start()
+            },
+            onFinish = {
+                backgroundOperation = false
+                mutable.value = mutable.value.copy(busy = false, restoring = false, switchingPlan = false, refreshing = false)
+                if (pendingRealtime) { pendingRealtime = false; if (mutable.value.route == CustomerRoute.Home) refreshOverview() }
+            },
+            block = block,
+        )
     }
     private fun invalidResponse() { mutable.value = mutable.value.copy(message = "Could not read the server response. Please try again.") }
     fun editPhone() { if (!mutable.value.busy) mutable.value = mutable.value.copy(phoneNotRegistered = false, message = null) }
