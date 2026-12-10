@@ -4,23 +4,22 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.text.TextStyle
 import androidx.core.view.WindowCompat
 import pk.qist.customer.R
 import pk.qist.customer.ui.CustomerTab
 import pk.qist.customer.ui.components.Panel
+import pk.qist.customer.ui.components.SkeletonTypographyLine
+import pk.qist.customer.ui.components.SkeletonBar
+import pk.qist.customer.ui.components.SkeletonBlock
 import pk.qist.customer.ui.components.panelSection
 import pk.qist.customer.ui.payments.PaymentSummaryCards
 import pk.qist.customer.ui.localization.copy
@@ -266,14 +265,6 @@ internal fun PlanSkeleton() {
     }
 }
 
-/** A transparent glyph reserves the same font-scaled line height as the loaded text. */
-@Composable
-private fun SkeletonTypographyLine(width: Dp, height: Dp, style: TextStyle, reserveText: String = "0", onNavy: Boolean = false) {
-    Box(contentAlignment = Alignment.CenterStart) {
-        Text(reserveText, style = style, color = Color.Transparent)
-        SkeletonBar(width, height, onNavy = onNavy)
-    }
-}
 
 @Composable
 private fun SkeletonPaymentRow() {
@@ -287,19 +278,8 @@ private fun SkeletonPaymentRow() {
     }
 }
 
-@Composable
-private fun SkeletonBar(width: Dp, height: Dp, shape: Shape = CircleShape, onNavy: Boolean = false) {
-    SkeletonBlock(Modifier.widthIn(max = width).fillMaxWidth().height(height), shape, onNavy)
-}
 
 @Composable
 private fun SkeletonLine(fraction: Float, height: Int) {
     SkeletonBlock(Modifier.fillMaxWidth(fraction).height(height.dp))
-}
-
-@Composable
-private fun SkeletonBlock(modifier: Modifier, shape: Shape = CircleShape, onNavy: Boolean = false) {
-    val brush = remember { Brush.horizontalGradient(listOf(Divider, Canvas, Divider)) }
-    val fill = if (onNavy) Modifier.background(Color.White.copy(alpha = 0.14f), shape) else Modifier.background(brush, shape)
-    Box(modifier.then(fill))
 }
