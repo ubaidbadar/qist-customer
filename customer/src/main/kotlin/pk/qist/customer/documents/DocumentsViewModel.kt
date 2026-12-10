@@ -10,17 +10,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
 internal data class DocumentsState(val data: CustomerDocuments? = null, val loading: Boolean = true,
-    val busy: Boolean = false, val message: String? = null, val unavailable: Boolean = false)
+    val busy: Boolean = false, val message: String? = null, val unavailable: Boolean = false,
+    val refreshing: Boolean = false)
 internal class DocumentsViewModel(private val api: DocumentApi, private val uploads: PrivateUploads, private val contractId: String) : ViewModel() {
     private val mutable = MutableStateFlow(DocumentsState())
     val state = mutable.asStateFlow()
     private val query = RequestSlot(viewModelScope)
     private val mutation = RequestSlot(viewModelScope)
     init { refresh() }
-    fun refresh() {
+    fun refresh(userInitiated: Boolean = false) {
         if (mutation.running || query.running) return
         query.start(
-            onStart = { mutable.value = mutable.value.copy(loading = mutable.value.data == null, message = null) },
+            onStart = { mutable.value = mutable.value.copy(loading = mutable.value.data == null, refreshing = userInitiated, message = null) },
             onFailure = { error ->
                 if (error !is IOException) throw error
                 mutable.value = mutable.value.copy(
@@ -28,7 +29,7 @@ internal class DocumentsViewModel(private val api: DocumentApi, private val uplo
                     unavailable = error is pk.qist.customer.data.CustomerApiException && error.status == 404,
                 )
             },
-            onFinish = { mutable.value = mutable.value.copy(loading = false) },
+            onFinish = { mutable.value = mutable.value.copy(loading = false, refreshing = false) },
         ) {
             mutable.value = mutable.value.copy(data = api.list(contractId), unavailable = false)
         }
