@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.*
 import pk.qist.customer.R
 import pk.qist.customer.ui.components.CustomerBottomSheet
 import pk.qist.customer.ui.components.AccountEmptyState
-import pk.qist.customer.ui.components.CustomerBackButton
+import pk.qist.customer.ui.components.CustomerPageHeader
 import pk.qist.customer.ui.components.Pill
 import pk.qist.customer.ui.localization.copy
 import pk.qist.customer.ui.theme.Blue
@@ -52,10 +52,7 @@ internal fun NotificationPrompt(onAllow: () -> Unit, onDismiss: () -> Unit) {
 internal fun NotificationInbox(notices: List<pk.qist.customer.data.CustomerNotice>, error: String?, busy: Boolean,
     onBack: () -> Unit, onReadAll: () -> Unit, onOpen: (pk.qist.customer.data.CustomerNotice) -> Unit) {
     Column(Modifier.fillMaxSize().background(Canvas).systemBarsPadding().padding(QistSpacing.Screen)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CustomerBackButton(onBack)
-            Text(copy("Notifications", "اطلاعات"), style = MaterialTheme.typography.headlineMedium)
-        }
+        CustomerPageHeader(copy("Notifications", "اطلاعات"), onBack)
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         if (notices.isEmpty()) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             AccountEmptyState(R.drawable.detail_bell, copy("No notifications yet", "ابھی کوئی اطلاع نہیں"),
