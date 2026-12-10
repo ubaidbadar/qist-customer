@@ -204,7 +204,7 @@ class HttpCustomerRepositoryTest {
         val repository = HttpCustomerRepository(MemorySession(), "https://example.com/", client {
             429 to """{"error":{"code":"OTP_ATTEMPTS_EXCEEDED","message":"Wait","details":{"retryAfterSeconds":212}}}"""
         })
-        try { repository.verifyLockerCode("a".repeat(24), "n".repeat(43), "000000"); fail("Expected cooldown") }
+        try { repository.verifyWhatsApp("a".repeat(24),"n".repeat(43),"000000"); fail("Expected cooldown") }
         catch (error: CustomerApiException) { assertEquals(212L, error.retryAfterSeconds); assertEquals("OTP_ATTEMPTS_EXCEEDED", error.code) }
     }
     @Test fun `push registration and inbox read use authenticated customer endpoints`() = runBlocking {
