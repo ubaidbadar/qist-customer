@@ -57,7 +57,6 @@ internal class CustomerViewModel(
     private var setupToken: String? = null
     private var pendingRealtime = false
     private val operation = RequestSlot(viewModelScope)
-    private var lockerAvailabilityJob: Job? = null
     private var backgroundOperation = false
     private val pushSync = Mutex()
     private var pushRegistration: PushRegistration? = null
