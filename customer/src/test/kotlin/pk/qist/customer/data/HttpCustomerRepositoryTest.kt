@@ -120,13 +120,13 @@ class HttpCustomerRepositoryTest {
             paths.add(request.url.encodedPath)
             200 to when {
                 request.url.encodedPath.endsWith("/start") -> """{"data":{"next":"device","retryAfterSeconds":60}}"""
-                else -> """{"data":{"ticket":"${"t".repeat(43)}","phone":"03001234567"}}"""
+                else -> """{"data":{"next":"password","phone":"03001234567","setupToken":"${"p".repeat(43)}"}}"""
             }
         })
         assertEquals("device", repository.start("03001234567").next)
-        assertEquals("t".repeat(43), repository.verifyLockerCode("a".repeat(24), "n".repeat(43), "123456").ticket)
+        assertEquals("p".repeat(43), repository.verifyWhatsApp("a".repeat(24), "n".repeat(43), "123456").setupToken)
         assertNull(session.token)
-        assertEquals(listOf("/api/v1/customer-app/auth/start", "/api/v1/customer-app/auth/device/verify-code"), paths)
+        assertEquals(listOf("/api/v1/customer-app/auth/start", "/api/v1/customer-app/auth/whatsapp/verify"), paths)
     }
     @Test fun `password setup consumes proof endpoint and stores returned session`() = runBlocking {
         val session = MemorySession()
