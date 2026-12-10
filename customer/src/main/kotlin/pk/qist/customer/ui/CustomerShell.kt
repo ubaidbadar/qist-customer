@@ -27,7 +27,7 @@ import pk.qist.customer.ui.payments.HowToPay
 import pk.qist.customer.ui.profile.PrivacyPolicy
 import pk.qist.customer.ui.profile.ServiceAvailabilityScreen
 
-internal enum class CustomerRoute { Welcome, Phone, Password, Verify, Match, SetPassword, QuickSignin, Consent, Home, SessionExpired }
+internal enum class CustomerRoute { Welcome, Phone, Password, Verify, SetPassword, Consent, Home, SessionExpired }
 internal enum class CustomerTab { Home, Payments, Plan, Profile }
 
 @Composable
@@ -39,11 +39,7 @@ internal fun CustomerShell() {
         CustomerViewModel(HttpCustomerRepository(CustomerSessionStore(storage), BuildConfig.CUSTOMER_API_URL,
             overviewCache = BoundOverviewCache(storage), appVersionCode = BuildConfig.VERSION_CODE.toLong()),
             preferences.hasAcceptedPrivacy,
-            locker = pk.qist.customer.platform.AndroidLockerAuthenticator(context),
-            privacyAccepted = { preferences.hasAcceptedPrivacy },
-            claimAutomaticSignin = {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { preferences.claimAutomaticLockerSignin() }
-            })
+            privacyAccepted = { preferences.hasAcceptedPrivacy })
     }
     val state by model.state.collectAsStateWithLifecycle()
     CustomerPushBinding(state.route == CustomerRoute.Home, preferences, model)
@@ -56,23 +52,11 @@ internal fun CustomerShell() {
     LaunchedEffect(state.route) {
         if (state.route == CustomerRoute.Welcome || state.route == CustomerRoute.SessionExpired) { tab = CustomerTab.Home; paymentHelp = false }
     }
-    BackHandler(state.serviceGate == null && state.route in listOf(CustomerRoute.Phone, CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.Match, CustomerRoute.SetPassword, CustomerRoute.QuickSignin), onBack = model::back)
+    BackHandler(state.serviceGate == null && state.route in listOf(CustomerRoute.Phone, CustomerRoute.Password, CustomerRoute.Verify, CustomerRoute.SetPassword), onBack = model::back)
     BackHandler(state.serviceGate == null && state.route == CustomerRoute.Home && tab != CustomerTab.Home) { tab = CustomerTab.Home }
     BackHandler(state.serviceGate == null && state.route == CustomerRoute.Consent) { if (consentPolicy) consentPolicy = false else model.declinePrivacy() }
     BackHandler(state.serviceGate == null && paymentHelp) { paymentHelp = false }
     CompositionLocalProvider(LocalUrdu provides urdu, LocalLayoutDirection provides if (urdu) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        if (state.lockerOffer && state.serviceGate == null) CustomerDialog(
-            title = copy("Sign in with this phone?", "اسی فون سے لاگ ان کریں؟"),
-            message = if (state.phone.isBlank()) {
-                copy("Use Qist Lock to verify the number linked to your financed phone. Continue only if this is your financed phone.",
-                    "قسط والے فون سے منسلک نمبر کی تصدیق کے لیے Qist Lock استعمال کریں۔ صرف اسی صورت جاری رکھیں جب یہ آپ کا قسط والا فون ہے۔")
-            } else {
-                copy("Use Qist Lock to verify +92 ${state.phone}. Continue only if this is the number linked to your financed phone.",
-                    "قسط والے فون کے لاکر سے +92 ${state.phone} کی تصدیق کریں۔ صرف اپنے رجسٹرڈ نمبر کے لیے جاری رکھیں۔")
-            },
-            confirmLabel = copy("Verify and continue", "تصدیق کریں اور جاری رکھیں"), dismissLabel = copy("Use another method", "دوسرا طریقہ استعمال کریں"),
-            onConfirm = model::confirmLockerSignin, onDismiss = model::dismissLockerOffer, icon = pk.qist.customer.R.drawable.phone_outline,
-        )
         pk.qist.customer.ui.layout.CustomerViewport(authentication = state.route != CustomerRoute.Home) {
             CustomerUpdateHost(enabled = state.route == CustomerRoute.Home && state.serviceGate == null) {
                 val gate = state.serviceGate
@@ -84,10 +68,8 @@ internal fun CustomerShell() {
                     CustomerRoute.SessionExpired -> SessionExpired(model::signInAgain)
                     CustomerRoute.Welcome -> Welcome({ urdu = !urdu; preferences.setUrdu(urdu) }, model::begin)
                     CustomerRoute.Phone -> PhoneSigninScreen(state, model)
-                    CustomerRoute.QuickSignin -> PhoneVerificationProgress(state.verifiedName, state.signinStage, model::back, model::useCodeInstead)
                     CustomerRoute.Password, CustomerRoute.SetPassword -> PasswordSigninScreen(state, model, preferences.hasAcceptedPrivacy)
                     CustomerRoute.Verify -> CodeSigninScreen(state, model)
-                    CustomerRoute.Match -> NumberMatchSigninScreen(state, model)
                     CustomerRoute.Consent -> if (consentPolicy) {
                         AuthScreen(copy("Privacy policy", "رازداری کی پالیسی"), "", copy("Back", "واپس"), { consentPolicy = false }, { consentPolicy = false }) { PrivacyPolicy() }
                     } else PrivacyConsent({ consentPolicy = true }, { preferences.acceptPrivacy(); model.acceptPrivacy() }, model::declinePrivacy)

@@ -281,16 +281,14 @@ private fun rememberRemainingSeconds(deadline: Long, clock: () -> Long = { Syste
 
 @Composable
 internal fun VerificationScreen(phone: String, code: String, busy: Boolean, message: String?, codeRejected: Boolean,
-    resendAt: Long, blockedUntil: Long, onBack: () -> Unit, onVerify: () -> Unit, onCode: (String) -> Unit, onResend: () -> Unit, clock: () -> Long = { SystemClock.elapsedRealtime() }, whatsapp: Boolean = false, extra: @Composable ColumnScope.() -> Unit = {}) {
+    resendAt: Long, blockedUntil: Long, onBack: () -> Unit, onVerify: () -> Unit, onCode: (String) -> Unit, onResend: () -> Unit, clock: () -> Long = { SystemClock.elapsedRealtime() }) {
     val remaining = rememberRemainingSeconds(blockedUntil, clock)
     val blocked by remember(remaining) { derivedStateOf { remaining.value > 0 } }
     AuthScreen(copy("Enter your code", "اپنا کوڈ درج کریں"),
-        if (whatsapp) copy("Enter the 6-digit code sent to your WhatsApp number.", "اپنے واٹس ایپ نمبر پر بھیجا گیا ۶ ہندسوں کا کوڈ درج کریں۔")
-        else copy("Enter the 6-digit code shown in Qist Lock on your financed phone.", "اپنے قسط والے فون پر Qist Lock میں دکھایا گیا ۶ ہندسوں کا کوڈ درج کریں۔"),
+        copy("Enter the 6-digit code sent to your WhatsApp number.", "اپنے واٹس ایپ نمبر پر بھیجا گیا ۶ ہندسوں کا کوڈ درج کریں۔"),
         copy("Verify", "تصدیق کریں"), onBack, onVerify, busy = busy, enabled = code.length == 6 && !blocked) {
         CodeField(code, error = codeRejected, enabled = !busy && !blocked, onChange = onCode)
         Spacer(Modifier.height(20.dp))
-        extra()
         if (blocked) VerificationWait(remaining) else {
             AuthError(message)
             Resend(resendAt, onResend, enabled = !busy)
