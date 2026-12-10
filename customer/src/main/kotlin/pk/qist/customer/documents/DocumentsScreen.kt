@@ -120,15 +120,7 @@ internal fun DocumentsScreen(contractId: String, retailer: String, onBack: () ->
                 if (data != null) {
                     if (data.canUpload) item(key = "upload") { Panel { DocumentSubmission(data, state.busy, model::enqueue) } }
                     if (data.items.isEmpty()) item(key = "empty") {
-                        Panel {
-                            AccountEmptyState(
-                                R.drawable.detail_document,
-                                copy("No documents yet", "ابھی کوئی دستاویز نہیں"),
-                                if (data.canUpload) copy("Documents you submit for this plan will appear here.", "اس منصوبے کے لیے جمع کرائی گئی دستاویزات یہاں دکھائی دیں گی۔")
-                                else copy("Your retailer has not enabled customer document uploads.", "آپ کے دکاندار نے دستاویزات اپ لوڈ کرنے کی سہولت فعال نہیں کی۔"),
-                                Modifier.fillMaxWidth(),
-                            )
-                        }
+                        DocumentsEmptyState(data.canUpload)
                     } else if (!data.canUpload) item(key = "disabled") {
                         Panel { Caption(copy("Your retailer has not enabled customer document uploads.", "آپ کے دکاندار نے دستاویزات اپ لوڈ کرنے کی سہولت فعال نہیں کی۔")) }
                     }
@@ -162,6 +154,19 @@ internal fun DocumentsScreen(contractId: String, retailer: String, onBack: () ->
     removing?.let { item -> CustomerDialog(title = "Remove submission?", message = "This removes access to your pending submission. Files already accepted by staff are managed by your retailer.",
         confirmLabel = "Remove", dismissLabel = "Keep", icon = R.drawable.state_error, destructive = true,
         onConfirm = { model.remove(item); removing = null }, onDismiss = { removing = null }) }
+}
+
+@Composable
+internal fun DocumentsEmptyState(canUpload: Boolean) {
+    Panel {
+        AccountEmptyState(
+            R.drawable.detail_document,
+            copy("No documents yet", "ابھی کوئی دستاویز نہیں"),
+            if (canUpload) copy("Documents you submit for this plan will appear here.", "اس منصوبے کے لیے جمع کرائی گئی دستاویزات یہاں دکھائی دیں گی۔")
+            else copy("Your retailer has not enabled customer document uploads.", "آپ کے دکاندار نے دستاویزات اپ لوڈ کرنے کی سہولت فعال نہیں کی۔"),
+            Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 private data class DocumentFormValues(val category: String, val requestId: String? = null, val selected: Uri? = null, val consent: Boolean = false)
