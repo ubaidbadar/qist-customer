@@ -1,6 +1,6 @@
 ---
 name: kotlin-android-excellence
-description: Build, refactor, review, and optimize production Kotlin Android apps for correctness, clean maintainable code, responsive UI, low memory and battery use, and verified performance. Inspect the existing project first. Works with Jetpack Compose or Views/XML and any app domain. Explain non-obvious Android/Kotlin decisions to a React/TypeScript developer.
+description: Build, refactor, review, and optimize production Kotlin Android apps with centralized forms, API queries/mutations, reusable self-managing UI, clear state ownership, responsive UI, low memory and battery use, and verified performance. Inspect the existing project first. Works with Jetpack Compose or Views/XML and any app domain. Explain non-obvious Android/Kotlin decisions to a React/TypeScript developer.
 ---
 
 # Kotlin Android — production engineering standards
@@ -17,6 +17,8 @@ Priority order:
 5. **Measured optimization.** Prefer evidence over cleverness, folklore, and extra dependencies.
 
 **Golden rule:** use the simplest Android-idiomatic solution that satisfies the requirements, preserves correct behavior, and is easy to test. "Optimized" means an improvement demonstrated by less work, better complexity, more reliable lifecycle handling, or measurements — not merely fewer lines.
+
+**Mandatory reuse contract:** for applicable new or changed flows, reuse centralized form, query/mutation, UI component and feedback infrastructure with automatic state handling and one canonical owner per value. Sections 14–22 specify this contract. Reuse the existing implementation first; do not force a framework on trivial flows or rewrite unrelated code.
 
 This skill is **app-agnostic**. Do not assume the product, feature set, backend, routes, libraries, SDK versions, design system, storage requirements, or even Compose usage. Read the repository first. Existing user/project instructions take precedence when compatible with correctness and safety.
 
@@ -244,6 +246,8 @@ When the task is to optimize existing code:
 
 ### Before completion, ask yourself
 
+Apply the mandatory reusability and duplication audit in section 22 to all relevant changes.
+
 - Is this the simplest correct implementation compatible with the repo?
 - Have I preserved existing functionality and user data?
 - Does each piece of state have one clear owner and source of truth?
@@ -272,6 +276,121 @@ When the task is to optimize existing code:
 - Refactor unrelated areas or rewrite large files merely to satisfy a subjective style preference.
 - Leave dead code, commented-out implementations, debugging logs, or unexplained warnings.
 - Claim completion or performance gains without appropriate verification.
+
+## 14. Mandatory centralized form architecture
+
+For projects with forms, use one shared form mechanism (existing library or project-owned implementation) instead of rebuilding field state, validation, and submit handling in each screen. A screen declares typed initial values, fields, validation rules, submission operation, and feature-specific outcomes. The common form mechanism handles the rest. Apply this to new and touched forms; migrate unrelated forms only when the task authorizes it.
+
+- Provide a reusable form state holder/controller (e.g. `FormState<T>` / `FormController<T>`) and UI bindings (e.g. `AppForm`, form-aware text fields and submit buttons). Names are illustrative; follow the repository. Use typed models and field identifiers, not arbitrary string maps, unchecked casts, or reflection unless an existing validated contract warrants it.
+- Own initial/current values, field updates, field errors, form-level error, reset, and submission state in one place. Support dirty/touched state, cross-field validation, nested/repeated fields and programmatic updates when needed. Derive validity and other flags where practical rather than mirroring them.
+- Centralize validation execution and error presentation; keep business-specific validation rules with their feature/domain. Validate a consistent snapshot on submit, show appropriate inline errors, and map server field errors (including nested paths when supported) to the matching fields; unmatched errors remain visible at form level. Clear/revalidate stale errors on relevant edits. Never rely on client validation for server-side security.
+- Run submission through the shared mutation mechanism in section 16, or an equivalent existing facility. Automatically transition to submitting, success or failure based on the actual suspend operation result; never require screens to call `onSuccess`, `onError`, or `setLoading(false)` to complete the state transition. Optional progress, reset, success, and navigation callbacks are extension points, not the mechanism that makes the state correct.
+- Reject concurrent duplicate submissions at the state owner, not merely by disabling the button. Guard against stale completion when the form changes identity or is reset; define cancellation and retry behavior. Preserve entered values on failure; reset or close only when explicitly appropriate. For create/edit flows, define how new initial data is applied without overwriting dirty user edits.
+- Provide form-aware inputs that automatically bind the current value, change event, validation error and relevant enabled/read-only state. Use local input state only for transient presentation (focus, password visibility, selection/IME details); do not duplicate the canonical field value. Keep observation scoped to the affected fields where useful; do not force every field to recompose on every keystroke.
+- Centralize submit controls: show relevant progress, prevent repeated taps, and support keyboard/IME submission and alternative submit intents (e.g. save draft vs. publish) when required. Do not disable unrelated actions or block dismissal without a justified data-integrity reason.
+- Scope state to the form instance or screen owner according to its lifetime. Preserve small non-sensitive inputs across recreation when useful; never put passwords, OTPs or other secrets into saved-state bundles, persistent caches, logs or analytics. Do not re-run a mutation merely because a screen was recreated.
+- Keep Compose state holders lifecycle-aware and ViewModel-owned when required by business lifetime; in Views/XML use equivalent lifecycle-aware binding. Use one controller per independently editable form, never a global mutable form singleton.
+
+**Expected call-site shape:** declare the form model, fields, validator, and suspend submit operation; render the common form and handle feature-specific outcomes. Screens must not duplicate generic field registration, validation orchestration, error mapping, loading transitions, reset handling or submission guards. Small one-off inputs that are not forms do not need a form framework.
+
+## 15. Mandatory centralized API GET / query management
+
+Use a common typed query mechanism for remote reads (the Android equivalent of a reusable React `useGet` hook). Prefer an existing suitable facility; otherwise introduce the smallest reusable query state holder/executor that meets actual needs. Do not introduce a second networking stack. Keep endpoint definitions and transport in the existing API/data source and repository layer; the query owner coordinates reads, not rendering.
+
+- All ordinary screen GET requests should use the shared query lifecycle rather than manually writing repeated `try/catch`, `isLoading`, `error`, and data state code. A feature supplies a typed fetch operation, stable query identity/parameters, and policy (enabled, refresh, etc.); the infrastructure manages generic state and execution.
+- Define a consistent read-only state contract covering not-started/disabled, initial loading, success (including empty results), failure, and refreshing with previous data. Distinguish initial failure from refresh failure with usable cached data. Empty content is a successful result interpreted using the feature's data semantics, not a transport error. Derive `isLoading`, `isDone`/success and similar conveniences from the state rather than independently toggling flags.
+- Provide explicit automatic fetch/enable behavior, manual execution, refresh/retry, parameter updates and cancellation. Use clear names such as `enabled` or `autoFetch`, not inverted flags. A disabled query must not accidentally auto-fetch; use an explicit contract for manual execution. GET must never run simply because a composable recomposes. Re-entry and rotation follow the query freshness/lifetime policy.
+- Support delayed/debounced parameter changes, pagination, or search only when needed. Use immutable parameter snapshots and stable normalized keys; prevent stale responses from replacing newer data. Keep same-key previous data on refresh when safe; do not display data for a different user, filter or entity as if it belonged to the current key. If previous-key results are deliberately shown during transition, make that behavior explicit and safe.
+- Deduplicate concurrent identical reads at the shared query/repository owner when safe, including multiple collectors and screen consumers. Use atomic registration/cleanup and well-defined scope ownership; one departing observer must not cancel a request still needed by another. Cancel obsolete unshared work when possible, discard stale results, and propagate coroutine cancellation without reporting it as a network error.
+- Expose refresh/retry and observe shared source-of-truth changes automatically. If the API returns a complete authoritative updated entity after a mutation, update the relevant data source/cache and notify observers instead of unnecessarily fetching everything again. Section 19 defines cache rules.
+- Use the existing API client for auth, timeouts, serialization, response parsing and transport configuration. Centralize error normalization (network/offline, timeout, HTTP/auth, validation, server and unknown failures). Preserve actionable messages and structured field errors; do not expose secrets, raw stack traces, or sensitive response bodies. Handle auth expiry through the established session owner, not from every screen.
+- Prefer one appropriately scoped aggregate read per screen when backend contracts support it and it actually reduces work; do not combine unrelated data, fetch unnecessary payloads, or block independently useful sections merely to achieve one request. Avoid per-row requests, duplicate fetches and refresh-all-after-write patterns. Reuse existing paging/streaming/offline mechanisms when they are already the correct query owner.
+
+**Expected call-site shape:** a screen state owner declares a typed query with a repository fetch operation and observes its state; the UI renders shared query content and invokes refresh/retry. A feature may add its own business transformations, but it must not reimplement the generic request state machine. Background workers, sync engines, streams and specialized platform operations may use their appropriate existing execution mechanism rather than forcing UI query semantics onto them; reuse shared transport/error handling.
+
+## 16. Centralized API mutation and asynchronous action management
+
+Use a reusable mutation/action executor for common POST, PUT, PATCH, DELETE and other user-initiated suspend operations. Reuse it from forms and standalone actions instead of maintaining parallel loading/error implementations.
+
+- Model idle, running, success and failure explicitly; support determinate progress only when the operation supplies it. Own the complete lifecycle automatically, including synchronous exceptions, coroutine cancellation and terminal transitions. Distinguish a successful response with no body from failure. Do not leave a permanent loading state on return, exception or cancellation.
+- Accept typed inputs and return typed results/errors through the existing repository. Expose a read-only state and commands such as execute/reset/retry when semantically valid. Reuse central error mapping, including field-level validation errors, with no duplicate toast/snackbar for a single failure.
+- Define concurrency per operation: ignore duplicate submissions, serialize, or allow explicitly independent work as appropriate. Never silently cancel or retry a write that may already have committed server-side. Use idempotency keys only where the backend supports them; reconcile ambiguous outcomes and avoid unsafe automatic retries.
+- Apply authoritative results to the source of truth or invalidate affected keys; refresh only when needed. Optimistic changes require explicit product support, rollback/reconciliation, and conflict-safe handling. No fake success when offline or when the server has not confirmed the operation unless the product explicitly supports queued writes with clearly labeled pending status.
+- Keep feature-specific decisions (navigation, confirmation, business validation, success messaging) outside generic transport infrastructure. Deliver one-time outcomes without replaying navigation, dismissals or notifications on recomposition, rotation or collection restart. Scope actions to their actual owner; use durable work only when warranted.
+- If `AppForm`, an async button and the screen all observe one mutation, they must share that operation's state instead of creating three executors or three loading flags. A button may own a simple local async action only when no other owner needs it; otherwise use the existing mutation state.
+
+## 17. Centralized, reusable and self-managing UI components
+
+The project's shared design system is the default for new and touched UI. Before adding a button, input, selector, search, card, list row, loading state, dialog or other repeated pattern, inspect the existing component and extend/reuse it when compatible. Consolidate actual duplication, not every native control indiscriminately.
+
+- Establish shared components for recurring controls and patterns: buttons/icon buttons, text/password fields, selectors/dropdowns, search, date/time pickers, common cards/list items, tabs, form controls, feedback and overlays as applicable. Reuse Material or existing toolkit primitives and theme tokens rather than building replacement widgets. A shared component should deliver real consistency, behavior, accessibility or duplication reduction, not merely rename a native control.
+- Components should manage purely local, reusable behavior themselves when no external owner needs it (e.g. password visibility, menu expansion, focus, local animation, trigger-owned overlay visibility). Call sites should not recreate trivial open/close booleans or interaction handlers for every instance. Keep state per instance and scope it to the correct lifecycle and identity.
+- Where the screen or form needs to read/control a value, use state hoisting and an explicit controlled API (`value` + `onValueChange`, or equivalent state holder). Provide a simple internally managed convenience overload only when useful. The controlled variant must have no competing internal source of truth; do not blindly copy props into remembered state.
+- Search may own local presentation and optional debouncing, but the query owner controls request parameters and remote execution. A date picker may own its open state, not a second canonical form date. A password field owns visibility, not the password itself. An image picker may own launcher integration and temporary presentation, not upload/business state.
+- Centralize default spacing, sizing, variants, typography, icons, states, accessibility semantics, keyboard/insets and enabled/disabled behavior. Allow meaningful customization through named parameters/content slots; avoid huge prop lists, arbitrary style overrides and boolean combinations that produce inconsistent visuals. Respect all supported screen sizes, font scales, RTL and theme modes.
+- Keep generic UI components free of feature repositories, direct API calls, global navigation and private screen ViewModels. Accept data, state holders and callbacks; do not create hidden network side effects. Extract feature components separately when business behavior is not app-wide.
+- Maintain easy previews and unit/UI tests. Do not turn the design system into a universal renderer or introduce unused components just because this skill lists examples.
+
+## 18. Centralized overlay, modal and dialog management
+
+Use shared overlay primitives for recurring dialogs, bottom sheets, confirmations, menus and pickers. Keep their presentation and mechanics in one place while callers supply title, content, actions and feature-specific behavior.
+
+- Provide a self-managing trigger-based API for ordinary local overlays (e.g. trigger receives `open`, content receives `close`). The overlay owns visibility, transition and dismissal behavior; mount content when needed and release resources after dismissal/exit completes. Use platform-native dialog/sheet primitives and installed APIs, not a custom imitation of React's HOC.
+- Also support externally controlled visibility/state when required by navigation, deep links, screen workflows, coordination, or restoration. Use one visibility owner, not a local boolean synchronized with an external boolean. Scope overlays to their caller; use a shared host only where coordination genuinely requires it.
+- Centralize header/title, close action, optional footer, sizing/scroll behavior, safe-area/system insets, keyboard/IME, back handling, focus and accessibility. Use native modal semantics, sensible touch targets and predictable dismissal policies. Adapt dialog versus bottom sheet presentation only as required by the project's design and available APIs.
+- Define back/outside-tap dismissal, unsaved-change confirmation, and close-during-submit behavior explicitly when data integrity requires it. Preserve form input after recoverable errors; avoid double dialogs, repeated open events, stale content, and hidden requests running after disposal. Close-on-success is an explicit feature policy, not an unconditional default.
+- Keep form and mutation state in their actual owners, not duplicated in the modal wrapper. Use local overlay visibility for transient UI; use navigation/screen state for durable workflow steps. Do not retain sensitive state in saved-instance bundles.
+
+## 19. Shared cache, request identity and state synchronization
+
+Centralize cache policy and synchronization where shared remote data is needed. The existing repository, Room database, paging library or query cache may already supply the required source of truth; do not add a second competing cache. Cache only when a real freshness, performance or offline requirement warrants it.
+
+- Use canonical typed keys that capture endpoint/operation identity, normalized relevant parameters, data shape and account/tenant/workplace scope when applicable. Never place credentials, tokens or unnecessary personal data in keys/logs. Do not share results across authorization boundaries; clear or invalidate scoped data on logout/account/scope changes and prevent older in-flight responses from repopulating it.
+- Define freshness, expiration, invalidation, eviction and memory limits when caching. Store only appropriate data; persist only with an explicit need and suitable security. Distinguish stale/offline content from fresh success as relevant. Never cache errors as successful data, or assume a cache hit is fresh indefinitely.
+- Support observing the canonical data source and safe targeted updates/invalidation. All screens consuming the same data should see consistent changes without manual duplicate state mirrors. Use atomic updates when concurrent changes can conflict; reconcile late responses and optimistic updates so they cannot overwrite newer authoritative data.
+- For mutations, update from complete authoritative responses when sufficient, otherwise invalidate only affected queries and refresh based on policy. Do not refetch every screen or endpoint indiscriminately. For offline-first flows, retain the established database/sync ownership rather than building a parallel in-memory authority.
+- Test simultaneous readers, distinct keys and users, refresh, invalidation, logout while in flight, eviction/freshness and out-of-order responses when applicable. Cache subscriptions and shared jobs must have explicit lifetimes and cleanup.
+
+## 20. Centralized loading, error, empty and feedback UI
+
+Render routine query states through shared UI patterns (e.g. `QueryContent`, `LoadingContent`, `ErrorContent`, `EmptyContent`) rather than repeating the same conditional branches, skeletons and retry buttons on every screen. Adopt existing equivalents first.
+
+- Support initial loading, success/content, successful empty, blocking error with retry, refresh with existing content, refresh error and offline/stale state where relevant. Disabled/idle must not look like an endless loader. Allow feature-specific empty messages/actions, skeleton layouts and content slots without rebuilding the common mechanics.
+- Preserve usable content, scroll and focus during ordinary same-key refresh; show appropriately scoped progress. Avoid double loaders, layout jumps, flicker, multiple error banners, and global blocking spinners for a local action. Do not hide failures behind a permanent skeleton or fabricated data.
+- Centralize error presentation policy: inline form/field errors, screen-level read failures, and one-time snackbars/toasts for appropriate outcomes. The transport/query layer should expose errors, not unconditionally show UI. Use localized, actionable text and consistent accessibility. Handle auth expiry at the established session boundary.
+- Share progress and enabled state with the operation owner. A form, button, overlay or list should not independently infer whether a request has completed. Render state declaratively; execute effects from the correct lifecycle boundary, not ordinary rendering.
+
+## 21. Explicit state ownership and component composition
+
+Centralize the **implementation of reusable state logic**, not every instance of state in an app-wide store. Every mutable value has one canonical owner, and consumers observe it or receive it through explicit inputs.
+
+| State category | Typical owner |
+| --- | --- |
+| Session, authenticated identity, app-wide preferences | Existing application/session/settings owner |
+| Remote/shared entity data, cache, in-flight reads | Repository/data source or shared query facility |
+| Screen business workflow and query parameters | Screen state holder / ViewModel |
+| Form values, validation and submission | Shared form controller instantiated for that form; delegate mutation lifecycle to the shared action owner |
+| Local UI mechanics (visibility, expansion, focus, animations) | Reusable component or its local state holder |
+| Navigation and durable workflow steps | Existing navigation or feature state owner |
+
+- Choose the lowest owner that satisfies sharing, restoration and business requirements. Hoist only when another consumer or lifecycle needs it; do not force transient component state into a screen ViewModel. Use existing Android saved-state facilities only for small, appropriate non-sensitive state.
+- Separate reusable mechanics from feature rules. Prefer composition, typed state and callbacks over base ViewModel hierarchies, giant universal states, implicit globals or unbounded generic abstractions. Keep rendering state and business source of truth distinct without mirroring values.
+- Reuse existing infrastructure first. If there is genuine repeated logic or an established project-wide requirement, implement the smallest common solution and integrate it into the requested flow. Do not create speculative framework layers, dependencies or empty files for hypothetical future needs. Package names such as `core/form`, `core/query`, `core/network`, `core/ui/components` and `core/ui/overlay` are illustrative, not mandatory.
+- A new ordinary screen should primarily define its feature data, layout and business behavior, not rewrite request execution, form validation mechanics, status handling, modal visibility or styling primitives. Keep exceptions explicit, justified and scoped to the actual feature.
+
+## 22. Mandatory reusability and duplication audit
+
+Before implementation, locate existing forms, query/mutation handlers, transport/error mappers, state holders, design-system components, overlay hosts and feedback patterns relevant to the change. Reuse or extend the canonical implementation; do not introduce a parallel abstraction just because it is faster to write. If legacy implementations conflict, choose a compatible incremental migration for the touched flow and report remaining duplication rather than silently rewriting unrelated code.
+
+Before completion, review changed files and their relevant call sites for these acceptance checks (mark not applicable with reason):
+- **Forms:** shared form owner handles values, validation, field/server errors, submit outcomes, duplicate submission protection, reset and failure recovery; no screen-specific copies of generic form machinery.
+- **Queries:** shared GET mechanism handles initial load, success/empty/error, refresh/retry, parameter changes, lifecycle cancellation and relevant deduplication; no manual duplicate status flags or avoidable requests. Verify rapid parameter changes, out-of-order results, rotation/re-entry and concurrent consumers where applicable.
+- **Mutations:** shared executor owns status and duplicate-action protection; cancellation, exceptions, empty successful responses, retries and cache synchronization are handled correctly; no repeated side effects or duplicate feedback.
+- **Components:** reuse the design system; local presentation behavior is owned by reusable components when appropriate; controlled state has one owner; overlay and feedback mechanics are not recreated per screen. Verify dismissal/back, accessibility, keyboard/insets and relevant restoration.
+- **Cache/security:** verify isolation across account/scope changes, stale response prevention and targeted update/invalidation where caching applies; no sensitive data in logs or inappropriate saved state.
+- **Simplicity/performance:** no speculative wrappers, duplicate implementations, dead code, unnecessary dependencies or extra requests/recomposition; preserve existing behavior and use measured evidence for performance claims.
+- **Verification:** run relevant build, unit tests, lint and UI/device checks under section 10. Add regression tests for shared infrastructure and the changed feature integration. Explicitly report what was reused/centralized, any justified exceptions, and tests passed/failed/not run. Do not claim that all checks passed when evidence is missing.
+
 
 ## Official references (consult when the relevant feature changes)
 

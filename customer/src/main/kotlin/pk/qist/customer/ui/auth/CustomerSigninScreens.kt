@@ -4,13 +4,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import pk.qist.customer.ui.components.CustomerBottomSheet
+import pk.qist.customer.ui.components.rememberCustomerForm
+import pk.qist.customer.ui.components.rememberRestorableTextForm
+import pk.qist.customer.ui.components.rememberCustomerOverlay
+import pk.qist.customer.ui.components.CustomerOverlay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import pk.qist.customer.R
 import pk.qist.customer.platform.PhoneNumberHint
 import pk.qist.customer.platform.AndroidLockerAuthenticator
@@ -24,8 +27,9 @@ import pk.qist.customer.ui.localization.copy
 /** Text entry invalidates only this screen; secrets are never saved with instance state. */
 @Composable
 internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
-    var phone by rememberSaveable { mutableStateOf(state.phone) }
-    var showMethods by remember { mutableStateOf(false) }
+    val form = rememberRestorableTextForm(state.phone) { it.matches(customerPhonePattern) }
+    val phone = form.value
+    val methods = rememberCustomerOverlay()
     var lockerReviewError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current.applicationContext
     val unavailableReviewMessage = copy(
@@ -44,7 +48,7 @@ internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
         copy("Use the number your retailer registered.", "اپنے دکاندار کا رجسٹرڈ نمبر استعمال کریں۔"),
         copy("Continue", "جاری رکھیں"),
         model::back,
-        { model.start(phone) },
+        { form.submit(state.busy || state.phoneNotRegistered, model::start) },
         footer = footer,
         bottomContent = {
             Spacer(Modifier.height(12.dp))
@@ -53,8 +57,8 @@ internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
             AuthSecondaryAction(
                 label = copy("Other sign-in methods", "لاگ ان کے دوسرے طریقے"),
                 icon = R.drawable.detail_bell,
-                onClick = { showMethods = true },
-                enabled = !state.busy && phone.matches(customerPhonePattern),
+                onClick = methods::open,
+                enabled = !state.busy && form.isValid,
             )
             if (state.lockerAvailable == true) {
                 Spacer(Modifier.height(12.dp))
@@ -77,25 +81,26 @@ internal fun PhoneSigninScreen(state: CustomerState, model: CustomerViewModel) {
             }
         },
         busy = state.busy,
-        enabled = phone.matches(customerPhonePattern) && !state.phoneNotRegistered,
+        enabled = form.isValid && !state.phoneNotRegistered,
     ) {
         PhoneField(phone, state.phoneNotRegistered) {
-            if (!state.busy) { phone = normalizePhone(it); model.editPhone() }
+            if (!state.busy) { form.update(normalizePhone(it)); model.editPhone() }
         }
         PhoneNumberHint(phone.isEmpty(), !state.busy, showAction = false) {
-            phone = it
+            form.update(it)
             model.editPhone()
         }
         AuthError(state.message)
     }
-    if (showMethods) SigninMethodsSheet(state, phone, model, true) { showMethods = false }
+    CustomerOverlay(methods) { close -> SigninMethodsSheet(state, phone, model, true, close) }
 }
 
 @Composable
 internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel, accepted: Boolean) {
     val creating = state.route == CustomerRoute.SetPassword
-    var password by remember(creating) { mutableStateOf("") }
-    var showMethods by remember { mutableStateOf(false) }
+    val form = rememberCustomerForm("", identity = creating) { it.length in 8..128 }
+    val password = form.value
+    val methods = rememberCustomerOverlay()
     LaunchedEffect(model) { model.checkLockerAvailability() }
     AuthScreen(
         if (creating) copy("Create your password", "اپنا پاس ورڈ بنائیں") else copy("Enter your password", "اپنا پاس ورڈ درج کریں"),
@@ -103,7 +108,7 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
         else copy("Signing in as +92 ${state.phone}.", "+92 ${state.phone} کے طور پر لاگ ان ہو رہے ہیں۔"),
         if (creating) copy("Save and continue", "محفوظ کریں اور جاری رکھیں") else copy("Sign in", "لاگ ان کریں"),
         model::back,
-        { if (creating) model.savePassword(password, accepted) else model.login(password, accepted) },
+        { form.submit(state.busy) { if (creating) model.savePassword(it, accepted) else model.login(it, accepted) } },
         bottomContent = {
             if (!creating) {
                 Spacer(Modifier.height(12.dp))
@@ -112,21 +117,21 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
                 AuthSecondaryAction(
                     label = copy("Other sign-in methods", "لاگ ان کے دوسرے طریقے"),
                     icon = R.drawable.detail_bell,
-                    onClick = { showMethods = true },
+                    onClick = methods::open,
                     enabled = !state.busy,
                 )
             }
         },
         busy = state.busy,
-        enabled = password.length in 8..128,
+        enabled = form.isValid,
     ) {
         PasswordField(password, creating, enabled = !state.busy) {
-            if (!state.busy) password = it.take(128)
+            if (!state.busy) form.update(it.take(128))
         }
         if (!creating) {
             Spacer(Modifier.height(24.dp))
             TextButton(
-                onClick = { showMethods = true },
+                onClick = methods::open,
                 modifier = Modifier.align(Alignment.End),
                 enabled = !state.busy,
             ) {
@@ -142,7 +147,7 @@ internal fun PasswordSigninScreen(state: CustomerState, model: CustomerViewModel
         }
         AuthError(state.message)
     }
-    if (showMethods) SigninMethodsSheet(state, state.phone, model, false) { showMethods = false }
+    CustomerOverlay(methods) { close -> SigninMethodsSheet(state, state.phone, model, false, close) }
 }
 
 @Composable
@@ -174,17 +179,18 @@ private fun SigninMethodsSheet(state: CustomerState, phone: String, model: Custo
 
 @Composable
 internal fun CodeSigninScreen(state: CustomerState, model: CustomerViewModel) {
-    var code by remember { mutableStateOf("") }
+    val form = rememberCustomerForm("") { it.matches(customerVerificationCodePattern) }
+    val code = form.value
     var clipboardError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     LaunchedEffect(state.verifyBlockedUntil) {
-        if (state.verifyBlockedUntil > android.os.SystemClock.elapsedRealtime()) code = ""
+        if (state.verifyBlockedUntil > android.os.SystemClock.elapsedRealtime()) form.update("")
     }
     VerificationScreen(
         state.phone, code, state.busy, clipboardError ?: state.message, state.codeRejected,
-        state.deadline, state.verifyBlockedUntil, model::back, { model.verify(code) },
-        { code = it; clipboardError = null; model.editCode() },
-        { code = ""; model.requestCode() },
+        state.deadline, state.verifyBlockedUntil, model::back, { form.submit(state.busy, model::verify) },
+        { form.update(it); clipboardError = null; model.editCode() },
+        { form.update(""); model.requestCode() },
         whatsapp = state.whatsappVerification,
         extra = {
             if (!state.whatsappVerification) AuthSecondaryAction(
@@ -194,7 +200,7 @@ internal fun CodeSigninScreen(state: CustomerState, model: CustomerViewModel) {
                     val manager = context.getSystemService(android.content.ClipboardManager::class.java)
                     val pasted = try { manager.primaryClip?.getItemAt(0)?.text?.toString()?.trim() } catch (_: SecurityException) { null }
                     if (pasted?.matches(customerVerificationCodePattern) == true) {
-                        code = pasted
+                        form.update(pasted)
                         clipboardError = null
                         model.editCode()
                     } else {
