@@ -85,8 +85,6 @@ class CustomerAuthDesignTest {
                         onCode = {},
                         onResend = {},
                     )
-                        },
-                    )
                 }
             }
         }
