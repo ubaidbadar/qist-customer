@@ -128,7 +128,6 @@ android {
     }
 
     buildFeatures {
-        aidl = true
         compose = true
         buildConfig = true
     }
@@ -147,7 +146,6 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.firebase.messaging)
     implementation(libs.play.app.update)
-    implementation(libs.play.auth)
     implementation(libs.coroutines.android)
     implementation(libs.work.runtime)
     implementation(libs.okhttp)
