@@ -43,11 +43,7 @@ internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: (
             Panel { Text(copy("No plan available.", "کوئی منصوبہ دستیاب نہیں۔")) }
         } else {
             item(key = "summary", contentType = "summary") {
-                PlanSummary(data, onChange)
-                Spacer(Modifier.height(QistSpacing.Section))
-            }
-            item(key = "documents", contentType = "action") {
-                OutlinedButton(onClick = onDocuments, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(copy("Documents", "دستاویزات")) }
+                PlanSummary(data, onDocuments, onChange)
                 Spacer(Modifier.height(QistSpacing.Section))
             }
             panelSection("schedule", data.schedule, { it.number.toString() }, title = {
@@ -65,6 +61,7 @@ internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: (
 @Composable
 internal fun PlanSummaryFrame(
     header: @Composable RowScope.() -> Unit,
+    onDocuments: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Panel(Modifier.testTag("plan-summary-card")) {
@@ -75,6 +72,16 @@ internal fun PlanSummaryFrame(
             content = header,
         )
         content()
+        HorizontalDivider(color = Divider)
+        DetailRow(
+            title = copy("Documents", "دستاویزات"),
+            subtitle = copy("View plan documents", "منصوبے کی دستاویزات دیکھیں"),
+            value = "",
+            icon = R.drawable.detail_document,
+            contentPadding = PaddingValues(top = QistSpacing.Item),
+            enabled = onDocuments != null,
+            onClick = onDocuments ?: {},
+        )
     }
 }
 
@@ -112,7 +119,7 @@ internal fun PlanChangeAction(onClick: () -> Unit, placeholder: Boolean = false)
 }
 
 @Composable
-private fun PlanSummary(data: DashboardSample, onChange: () -> Unit) {
+private fun PlanSummary(data: DashboardSample, onDocuments: () -> Unit, onChange: () -> Unit) {
     PlanSummaryFrame(header = {
         ScreenBadge(R.drawable.phone_outline, Blue, BlueBackground, 44)
         Column(Modifier.weight(1f)) {
@@ -120,7 +127,7 @@ private fun PlanSummary(data: DashboardSample, onChange: () -> Unit) {
             Caption(data.retailer)
         }
         PlanChangeAction(onChange)
-    }) {
+    }, onDocuments = onDocuments) {
         Fact(copy("Total price", "کل قیمت"), money(data.totalPrice))
         Fact(copy("Advance paid", "پیشگی ادائیگی"), money(data.advance))
         Fact(copy("Installment", "قسط"), money(data.installment))
