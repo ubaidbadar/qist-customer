@@ -85,10 +85,12 @@ internal fun ExpansionChevron(expanded: Boolean) {
 internal fun DetailRow(
     title: String, subtitle: String, value: String, icon: Int,
     tint: Color = Blue, background: Color = Blue.copy(alpha = 0.08f),
-    titleColor: Color = Navy, valueColor: Color = Navy, status: String? = null, onClick: (() -> Unit)? = null,
+    titleColor: Color = Navy, valueColor: Color = Navy, status: String? = null,
+    contentPadding: PaddingValues = PaddingValues(vertical = QistSpacing.Item),
+    enabled: Boolean = true, onClick: (() -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)).padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, onClick = onClick)).padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
