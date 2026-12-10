@@ -2,10 +2,6 @@ package pk.qist.customer.ui
 
 import android.app.Application
 import android.os.SystemClock
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,10 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import pk.qist.customer.R
-import pk.qist.customer.ui.auth.AuthDivider
 import pk.qist.customer.ui.auth.AuthScreen
-import pk.qist.customer.ui.auth.AuthSecondaryAction
 import pk.qist.customer.ui.auth.PasswordField
 import pk.qist.customer.ui.auth.PhoneField
 import pk.qist.customer.ui.auth.VerificationScreen
@@ -34,7 +27,7 @@ class CustomerAuthDesignTest {
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-mdpi")
-    fun `phone sign in follows the reference hierarchy and keeps Locker action visible`() {
+    fun `phone sign in follows the reference hierarchy without alternate methods`() {
         compose.setContent {
             QistTheme {
                 CustomerViewport(authentication = true) {
@@ -44,17 +37,7 @@ class CustomerAuthDesignTest {
                         action = "Continue",
                         onBack = {},
                         onAction = {},
-                        footer = "Qist Lock found on this phone. Not registered? Ask your retailer to add you.",
-                        bottomContent = {
-                            Spacer(Modifier.height(12.dp))
-                            AuthDivider()
-                            Spacer(Modifier.height(12.dp))
-                            AuthSecondaryAction(
-                                label = "Sign in with Qist Lock app",
-                                icon = R.drawable.phone_outline,
-                                onClick = {},
-                            )
-                        },
+                        footer = "Not registered? Ask your retailer to add you.",
                     ) {
                         PhoneField("3001234567", error = false, onChange = {})
                     }
@@ -65,8 +48,8 @@ class CustomerAuthDesignTest {
         compose.onNodeWithText("Enter your phone number").assertIsDisplayed()
         compose.onNodeWithText("Phone number").assertIsDisplayed()
         compose.onNodeWithText("Continue").assertIsDisplayed()
-        compose.onNodeWithText("Sign in with Qist Lock app").assertIsDisplayed()
-        compose.onNodeWithText("Qist Lock found on this phone. Not registered? Ask your retailer to add you.").assertIsDisplayed()
+        compose.onNodeWithText("Sign in with Qist Lock app").assertDoesNotExist()
+        compose.onNodeWithText("Not registered? Ask your retailer to add you.").assertIsDisplayed()
     }
 
     @Test
@@ -85,7 +68,7 @@ class CustomerAuthDesignTest {
     }
 
     @Test
-    fun `verification screen uses the Qist Lock paste action and verify CTA`() {
+    fun `verification screen uses WhatsApp and verify CTA`() {
         compose.setContent {
             QistTheme {
                 CustomerViewport(authentication = true) {
@@ -101,12 +84,7 @@ class CustomerAuthDesignTest {
                         onVerify = {},
                         onCode = {},
                         onResend = {},
-                        extra = {
-                            AuthSecondaryAction(
-                                label = "Paste code from Qist Lock",
-                                icon = R.drawable.detail_bell,
-                                onClick = {},
-                            )
+                    )
                         },
                     )
                 }
@@ -114,7 +92,8 @@ class CustomerAuthDesignTest {
         }
 
         compose.onNodeWithText("Enter your code").assertIsDisplayed()
-        compose.onNodeWithText("Paste code from Qist Lock").assertIsDisplayed()
+        compose.onNodeWithText("Enter the 6-digit code sent to your WhatsApp number.").assertIsDisplayed()
+        compose.onNodeWithText("Paste code from Qist Lock").assertDoesNotExist()
         compose.onNodeWithText("Verify").assertIsDisplayed()
     }
 }

@@ -14,36 +14,18 @@ class CustomerViewModelTest {
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
     private class Repository : CustomerRepository {
-        var localPhone: String? = null
-        var verifiedPhone = "03001234567"
-        var localRequests = 0
-        var remoteRequests = 0
-        var claims = 0
-        var exchanges = 0
-        var cancellations = 0
-        var remoteState = DeviceClaim("pending")
-        var deviceIdentity = DeviceIdentity("password", "03001234567", "proof")
         var whatsappRequests = 0
         var whatsappIdentity = DeviceIdentity("password", "03001234567", "proof")
         override suspend fun whatsappChallenge(phone: String, nonce: String): DeviceChallenge {
-            whatsappRequests++; lastNonce = nonce
+            failure?.let { throw it }; whatsappRequests++; lastNonce = nonce
             return DeviceChallenge("c".repeat(24), "2099-01-01T00:00:00.000Z")
         }
         override suspend fun verifyWhatsApp(requestId: String, nonce: String, code: String): DeviceIdentity {
-            verifiedNonce = nonce
+            failure?.let { throw it }; verifiedNonce = nonce
             return whatsappIdentity
         }
         var verifiedNonce = ""
         var lastNonce = ""
-        override suspend fun localChallenge(nonce: String, phone: String?): DeviceChallenge { localRequests++; localPhone = phone; lastNonce = nonce; return DeviceChallenge("a".repeat(24), "2099-01-01T00:00:00.000Z") }
-        override suspend fun remoteChallenge(phone: String, nonce: String): DeviceChallenge { failure?.let { throw it }; remoteRequests++; lastNonce = nonce; return DeviceChallenge("b".repeat(24), "2099-01-01T00:00:00.000Z", "123") }
-        override suspend fun matchChallenge(phone: String, nonce: String): DeviceChallenge {
-            remoteRequests++; lastNonce = nonce; return DeviceChallenge("b".repeat(24), "2099-01-01T00:00:00.000Z", "123")
-        }
-        override suspend fun claimDevice(requestId: String, nonce: String): DeviceClaim { claims++; return if (requestId.startsWith("a")) DeviceClaim("approved", "t".repeat(43), verifiedPhone, "A Customer") else remoteState }
-        override suspend fun exchangeDevice(ticket: String, nonce: String): DeviceIdentity { exchanges++; failure?.let { throw it }; return deviceIdentity }
-        override suspend fun cancelDevice(requestId: String, nonce: String) { cancellations++ }
-        override suspend fun verifyLockerCode(requestId: String, nonce: String, code: String): DeviceClaim { verifiedNonce = nonce; failure?.let { throw it }; return DeviceClaim("approved", "t".repeat(43), "03001234567") }
         var restored = false
         var status = AppAvailability()
         var deletes = 0
@@ -82,31 +64,6 @@ class CustomerViewModelTest {
         val repo = Repository(); val model = model(repo); runCurrent()
         assertEquals(CustomerRoute.Welcome, model.state.value.route); assertEquals(0, repo.reads)
     }
-    @Test fun `first eligible launch uses trusted Locker without confirmation`() = runTest(dispatcher) {
-        val repo = Repository()
-        val model = CustomerViewModel(repo, true, locker = Locker(), claimAutomaticSignin = { true })
-        runCurrent()
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-        assertFalse(model.state.value.lockerOffer)
-        assertEquals(1, repo.localRequests)
-        assertEquals(1, repo.exchanges)
-    }
-
-    @Test fun `returning logged out installation waits for manual sign in`() = runTest(dispatcher) {
-        val repo = Repository()
-        val model = CustomerViewModel(repo, true, locker = Locker())
-        runCurrent()
-        assertEquals(CustomerRoute.Welcome, model.state.value.route)
-        assertEquals(0, repo.localRequests)
-        model.begin()
-        model.askLockerSignin()
-        runCurrent()
-        assertTrue(model.state.value.lockerOffer)
-        model.confirmLockerSignin()
-        runCurrent()
-        assertEquals(1, repo.exchanges)
-    }
-
     @Test fun `get started opens phone entry and phone back returns to welcome`() = runTest(dispatcher) {
         val repo = Repository()
         val model = model(repo); runCurrent()
@@ -117,74 +74,14 @@ class CustomerViewModelTest {
         assertEquals(CustomerRoute.Welcome, model.state.value.route)
     }
 
-    @Test fun `password customer can switch to Locker code and back to password`() = runTest(dispatcher) {
-        val repo = Repository().apply { next = "password" }
-        val model = model(repo); runCurrent()
-        model.begin()
-        model.start("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Password, model.state.value.route)
-        assertTrue(model.state.value.passwordAvailable)
-        assertEquals(0, repo.remoteRequests)
-        model.requestApproval("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertTrue(model.state.value.passwordAvailable)
-        assertEquals(1, repo.remoteRequests)
-        model.usePassword("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Password, model.state.value.route)
-        assertEquals(1, repo.starts) // Back from OTP reuses the original account lookup.
-        model.back(); runCurrent()
-        assertEquals(CustomerRoute.Phone, model.state.value.route)
-    }
-
-    @Test fun `new account can use Locker instead of code and still sets password`() = runTest(dispatcher) {
-        val repo = Repository()
-        val model = CustomerViewModel(repo, true, locker = Locker(), clock = { testScheduler.currentTime })
-        runCurrent()
-        model.begin()
-        model.start("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertEquals(1, repo.remoteRequests)
-        model.askLockerSignin(); runCurrent()
-        assertTrue(model.state.value.lockerOffer)
-        model.confirmLockerSignin(); runCurrent()
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-        assertEquals("03001234567", repo.localPhone)
-        assertEquals(1, repo.exchanges)
-        assertEquals(1, repo.cancellations) // Prior OTP is invalidated after trusted verification.
-    }
-
-    @Test fun `Locker auto sign in from password returns to password on denial`() = runTest(dispatcher) {
-        val repo = Repository().apply { next = "password" }
-        val model = CustomerViewModel(repo, true, locker = Locker(available = true, approved = false))
-        runCurrent()
-        model.start("3001234567"); runCurrent()
-        model.askLockerSignin(); runCurrent()
-        assertTrue(model.state.value.lockerOffer)
-        model.confirmLockerSignin(); runCurrent()
-        assertEquals(CustomerRoute.Password, model.state.value.route)
-        assertEquals(0, repo.exchanges)
-    }
-
-    @Test fun `phone with plan and no password goes to OTP then verified password setup`() = runTest(dispatcher) {
-        val repo = Repository(); val model = model(repo); runCurrent()
-        model.start("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertFalse(model.state.value.passwordAvailable)
-        assertEquals(1, repo.starts)
-        assertEquals(1, repo.remoteRequests)
-        assertEquals(61000L, model.state.value.deadline)
-        model.verify("123456"); runCurrent(); assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-        model.savePassword("password123", true); runCurrent()
-        assertEquals(CustomerRoute.Home, model.state.value.route); assertEquals(1, repo.logins); assertEquals(1, repo.reads)
-    }
     @Test fun `new customer uses WhatsApp then creates password before loading account`() = runTest(dispatcher) {
         val repo = Repository().apply { status = AppAvailability(whatsappAvailable = true) }
         val model = model(repo); runCurrent()
         model.start("3001234567"); runCurrent()
         assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertTrue(model.state.value.whatsappVerification)
+
         assertEquals(1, repo.whatsappRequests)
-        assertEquals(0, repo.remoteRequests)
+
         model.verify("123456"); runCurrent()
         assertEquals(CustomerRoute.SetPassword, model.state.value.route)
         assertEquals(0, repo.reads)
@@ -194,27 +91,47 @@ class CustomerViewModelTest {
         assertEquals(1, repo.reads)
     }
 
-    @Test fun `existing account can choose WhatsApp without resetting password`() = runTest(dispatcher) {
-        val repo = Repository().apply {
-            status = AppAvailability(whatsappAvailable = true)
-            next = "password"
-            whatsappIdentity = DeviceIdentity("session")
-        }
+    @Test fun `forgot password requires WhatsApp proof and a new password`() = runTest(dispatcher) {
+        val repo = Repository().apply { next = "password" }
         val model = model(repo); runCurrent()
         model.start("3001234567"); runCurrent()
         assertEquals(CustomerRoute.Password, model.state.value.route)
         assertEquals(0, repo.whatsappRequests)
         model.requestWhatsApp("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Verify, model.state.value.route)
         model.verify("123456"); runCurrent()
+        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
+        assertEquals(0, repo.reads)
+        model.savePassword("new-password123", true); runCurrent()
         assertEquals(CustomerRoute.Home, model.state.value.route)
-        assertEquals(0, repo.logins)
+        assertEquals(1, repo.logins)
+    }
+
+    @Test fun `WhatsApp cannot grant a direct session`() = runTest(dispatcher) {
+        val repo = Repository().apply { whatsappIdentity = DeviceIdentity("session") }
+        val model = model(repo); runCurrent()
+        model.start("3001234567"); runCurrent()
+        model.verify("123456"); runCurrent()
+        assertEquals(CustomerRoute.Verify, model.state.value.route)
+        assertEquals(0, repo.reads)
+        assertNotNull(model.state.value.message)
+    }
+
+    @Test fun `WhatsApp unavailable never falls back to Locker`() = runTest(dispatcher) {
+        val repo = Repository()
+        val model = model(repo); runCurrent(); model.begin()
+        repo.failure = CustomerApiException(503, "WhatsApp unavailable")
+        model.requestWhatsApp("3001234567"); runCurrent()
+        assertEquals(CustomerRoute.Phone, model.state.value.route)
+        assertEquals("WhatsApp unavailable", model.state.value.message)
+        assertEquals(0, repo.reads)
     }
 
     @Test fun `existing password bypasses OTP and loads only one overview`() = runTest(dispatcher) {
         val repo = Repository().apply { next = "password" }; val model = model(repo); runCurrent()
         model.start("3001234567"); runCurrent(); assertEquals(CustomerRoute.Password, model.state.value.route)
         assertTrue(model.state.value.passwordAvailable)
-        assertEquals(0, repo.remoteRequests)
+
         model.login("password123", true); runCurrent()
         assertEquals(1, repo.reads); assertEquals(CustomerRoute.Home, model.state.value.route)
     }
@@ -224,7 +141,7 @@ class CustomerViewModelTest {
         assertEquals(CustomerRoute.Phone, model.state.value.route); assertNotNull(model.state.value.message); assertEquals(0, repo.reads)
     }
     @Test fun `wrong OTP stays on verification and does not create session`() = runTest(dispatcher) {
-        val repo = Repository(); val model = model(repo); runCurrent(); model.requestApproval("3001234567"); runCurrent()
+        val repo = Repository(); val model = model(repo); runCurrent(); model.requestWhatsApp("3001234567"); runCurrent()
         repo.failure = CustomerApiException(400, "Invalid code", "OTP_CODE_INVALID")
         model.verify("000000"); runCurrent(); assertEquals(CustomerRoute.Verify, model.state.value.route)
         assertEquals(0, repo.logins); assertEquals("Invalid code", model.state.value.message); assertTrue(model.state.value.codeRejected)
@@ -255,8 +172,8 @@ class CustomerViewModelTest {
         assertEquals(2, model.state.value.data?.payments?.size); assertNull(model.state.value.data?.nextCursor)
     }
     @Test fun `failed resend does not discard valid setup proof`() = runTest(dispatcher) {
-        val repo = Repository(); val model = model(repo); runCurrent(); model.requestApproval("3001234567"); runCurrent(); model.verify("123456"); runCurrent()
-        repo.failure = CustomerApiException(429, "Wait before resending"); model.requestApproval("3001234567"); runCurrent()
+        val repo = Repository(); val model = model(repo); runCurrent(); model.requestWhatsApp("3001234567"); runCurrent(); model.verify("123456"); runCurrent()
+        repo.failure = CustomerApiException(429, "Wait before resending"); model.requestWhatsApp("3001234567"); runCurrent()
         assertEquals(CustomerRoute.SetPassword, model.state.value.route)
         repo.failure = null; model.savePassword("password123", true); runCurrent(); assertEquals(1, repo.logins)
     }
@@ -295,14 +212,14 @@ class CustomerViewModelTest {
     }
 
     @Test fun `server retry time blocks verification and resending without another request`() = runTest(dispatcher) {
-        val repo = Repository(); val model = model(repo); runCurrent(); model.requestApproval("3001234567"); runCurrent()
+        val repo = Repository(); val model = model(repo); runCurrent(); model.requestWhatsApp("3001234567"); runCurrent()
         repo.failure = CustomerApiException(429, "Too many attempts", "OTP_ATTEMPTS_EXCEEDED", 200)
         model.verify("000000"); runCurrent()
         assertEquals(201000L, model.state.value.verifyBlockedUntil)
         repo.failure = null
         model.verify("123456"); model.requestCode(); runCurrent()
         assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertEquals(1, repo.remoteRequests); assertEquals(0, repo.logins)
+        assertEquals(1, repo.whatsappRequests); assertEquals(0, repo.logins)
     }
     @Test fun `unregistered number cannot be resubmitted until edited`() = runTest(dispatcher) {
         val repo = Repository().apply { next = "unregistered" }; val model = model(repo); runCurrent()
@@ -550,198 +467,13 @@ class CustomerViewModelTest {
         assertEquals(4, repo.reads); assertFalse(model.state.value.busy)
     }
 
-    private class Locker(private val available: Boolean = true, private val approved: Boolean = true) : LockerAuthenticator {
-        override suspend fun available() = available
-        override suspend fun authenticate(requestId: String, nonce: String): Boolean = approved
-    }
-
-    @Test fun `dismissing Locker confirmation keeps OTP verification available`() = runTest(dispatcher) {
-        val repo = Repository()
-        val model = CustomerViewModel(repo, true, locker = Locker(), clock = { testScheduler.currentTime })
-        runCurrent()
-        model.start("3001234567"); runCurrent()
-        model.askLockerSignin(); runCurrent()
-        assertTrue(model.state.value.lockerOffer)
-        model.dismissLockerOffer()
-        assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertFalse(model.state.value.lockerOffer)
-        assertEquals(0, repo.localRequests)
-        assertEquals(0, repo.exchanges)
-        model.verify("123456"); runCurrent()
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-    }
-
-    @Test fun `existing customer can sign in with Locker after phone lookup`() = runTest(dispatcher) {
-        val repo = Repository().apply {
-            next = "password"
-            deviceIdentity = DeviceIdentity("session")
-        }
-        val model = CustomerViewModel(repo, true, locker = Locker())
-        runCurrent()
-        model.start("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Password, model.state.value.route)
-        model.askLockerSignin(); runCurrent()
-        model.confirmLockerSignin(); runCurrent()
-        assertEquals("03001234567", repo.localPhone)
-        assertEquals(1, repo.exchanges)
-        assertEquals(1, repo.reads)
-        assertEquals(CustomerRoute.Home, model.state.value.route)
-    }
-
-    @Test fun `same phone Locker sign in resolves the linked number without manual entry`() = runTest(dispatcher) {
-        val repo = Repository()
-        val model = CustomerViewModel(repo, true, locker = Locker(), clock = { testScheduler.currentTime })
-        runCurrent()
-        model.begin()
-        model.checkLockerAvailability()
-        runCurrent()
-        assertEquals(true, model.state.value.lockerAvailable)
-        model.askLockerSignin()
-        runCurrent()
-        assertTrue(model.state.value.lockerOffer)
-        model.confirmLockerSignin()
-        runCurrent()
-        assertNull(repo.localPhone)
-        assertEquals("3001234567", model.state.value.phone)
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-        assertEquals(0, repo.starts)
-        assertEquals(0, repo.remoteRequests)
-    }
-
-    @Test fun `unavailable or rejecting Locker keeps the current sign in route`() = runTest(dispatcher) {
-        val unavailableRepo = Repository()
-        val unavailableModel = CustomerViewModel(unavailableRepo, true, locker = Locker(available = false), clock = { testScheduler.currentTime })
-        runCurrent()
-        unavailableModel.start("3001234567"); runCurrent()
-        unavailableModel.askLockerSignin(); runCurrent()
-        assertEquals(CustomerRoute.Verify, unavailableModel.state.value.route)
-        assertFalse(unavailableModel.state.value.lockerOffer)
-        assertNotNull(unavailableModel.state.value.message)
-        assertEquals(0, unavailableRepo.exchanges)
-
-        val rejectingRepo = Repository()
-        val rejectingModel = CustomerViewModel(rejectingRepo, true, locker = Locker(approved = false), clock = { testScheduler.currentTime })
-        runCurrent()
-        rejectingModel.start("3001234567"); runCurrent()
-        rejectingModel.askLockerSignin(); runCurrent()
-        rejectingModel.confirmLockerSignin(); runCurrent()
-        assertEquals(CustomerRoute.Verify, rejectingModel.state.value.route)
-        assertNotNull(rejectingModel.state.value.message)
-        assertEquals(0, rejectingRepo.exchanges)
-    }
-
-    @Test fun `remote match waits for approval and exchanges only the approved ticket`() = runTest(dispatcher) {
+    @Test fun `cancelled or expired WhatsApp challenges cannot sign in`() = runTest(dispatcher) {
         val repo = Repository()
         val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
-        runCurrent()
-        model.requestNumberMatch("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Match, model.state.value.route)
-        assertEquals("123", model.state.value.matchNumber)
-        model.pollNumberMatch(); runCurrent()
-        assertEquals(0, repo.exchanges)
-        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
-        model.pollNumberMatch(); runCurrent()
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-        assertEquals(1, repo.exchanges)
-        model.pollNumberMatch(); runCurrent()
-        assertEquals(1, repo.exchanges)
+        runCurrent(); model.start("3001234567"); runCurrent(); model.back()
+        model.verify("123456"); runCurrent(); assertEquals(0, repo.logins)
+        model.start("3001234567"); runCurrent(); advanceTimeBy(300_001); runCurrent()
+        model.verify("123456"); runCurrent(); assertEquals(0, repo.logins)
+        assertNotNull(model.state.value.message)
     }
-
-    @Test fun `remote match rejection and cancellation cannot grant a session`() = runTest(dispatcher) {
-        val repo = Repository()
-        val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
-        runCurrent()
-        model.requestNumberMatch("3001234567"); runCurrent()
-        repo.remoteState = DeviceClaim("denied")
-        model.pollNumberMatch(); runCurrent()
-        assertNull(model.state.value.matchNumber)
-        assertEquals(0, repo.exchanges)
-        model.back()
-        model.requestNumberMatch("3001234567"); runCurrent()
-        model.back(); runCurrent()
-        repo.remoteState = DeviceClaim("approved", "t".repeat(43), "03001234567")
-        model.pollNumberMatch(); runCurrent()
-        assertEquals(0, repo.exchanges)
-        assertEquals(1, repo.cancellations)
-    }
-
-    @Test fun `remote OTP does not poll or exchange until code verification`() = runTest(dispatcher) {
-        val repo = Repository(); val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
-        runCurrent(); model.requestApproval("3001234567"); runCurrent()
-        assertEquals(CustomerRoute.Verify, model.state.value.route); assertEquals(0, repo.exchanges)
-        advanceTimeBy(15_000); runCurrent(); assertEquals(0, repo.claims)
-        model.verify("123456"); runCurrent()
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route); assertEquals(1, repo.exchanges)
-    }
-    @Test fun `cancelled and expired OTP requests never create a session`() = runTest(dispatcher) {
-        val repo = Repository(); val model = CustomerViewModel(repo, true, clock = { testScheduler.currentTime })
-        runCurrent(); model.requestApproval("3001234567"); runCurrent(); model.back(); runCurrent()
-        model.verify("123456"); runCurrent(); assertEquals(0, repo.exchanges); assertEquals(1, repo.cancellations)
-        model.requestApproval("3001234567"); runCurrent(); advanceTimeBy(180_001); runCurrent()
-        model.verify("123456"); runCurrent(); assertEquals(0, repo.exchanges)
-    }
-    @Test fun `password choice routes first time number through verification before creation`() = runTest(dispatcher) {
-        val repo = Repository(); val model = model(repo); runCurrent()
-        model.usePassword("3001234567"); runCurrent(); assertEquals(CustomerRoute.Verify, model.state.value.route)
-        model.savePassword("password123", true); runCurrent(); assertEquals(0, repo.logins)
-    }
-    @Test fun `password screen Locker sign in binds the typed phone and rejects a mismatch`() = runTest(dispatcher) {
-        val repo = Repository().apply { next = "password"; verifiedPhone = "03009999999" }
-        val model = CustomerViewModel(repo, true, locker = Locker())
-        runCurrent(); model.start("3001234567"); runCurrent()
-        model.askLockerSignin(); runCurrent(); model.confirmLockerSignin(); runCurrent()
-        assertEquals("03001234567", repo.localPhone)
-        assertEquals(0, repo.exchanges); assertEquals(CustomerRoute.Password, model.state.value.route)
-    }
-    @Test fun `use code instead cancels local sign in and preserves the existing code challenge`() = runTest(dispatcher) {
-        val repo = Repository()
-        val gate = CompletableDeferred<Unit>()
-        val locker = object : LockerAuthenticator {
-            override suspend fun available() = true
-            override suspend fun authenticate(requestId: String, nonce: String): Boolean {
-                gate.await()
-                return true
-            }
-        }
-        val model = CustomerViewModel(repo, true, locker = locker, clock = { testScheduler.currentTime })
-        runCurrent()
-        model.start("3001234567"); runCurrent()
-        val otpNonce = repo.lastNonce
-        model.askLockerSignin(); runCurrent()
-        model.confirmLockerSignin(); runCurrent()
-        assertEquals(CustomerRoute.QuickSignin, model.state.value.route)
-        assertTrue(model.state.value.busy)
-        model.useCodeInstead(); runCurrent()
-        assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertFalse(model.state.value.busy)
-        assertEquals(1, repo.remoteRequests)
-        assertEquals(1, repo.localRequests)
-        assertEquals(0, repo.exchanges)
-        gate.complete(Unit); runCurrent()
-        assertEquals(0, repo.exchanges)
-        model.verify("123456"); runCurrent()
-        assertEquals(otpNonce, repo.verifiedNonce)
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-    }
-
-    @Test fun `Locker availability failure after confirmation returns to working code entry`() = runTest(dispatcher) {
-        val repo = Repository()
-        var lookups = 0
-        val locker = object : LockerAuthenticator {
-            override suspend fun available(): Boolean {
-                lookups++
-                if (lookups > 1) throw java.io.IOException("package lookup unavailable")
-                return true
-            }
-            override suspend fun authenticate(requestId: String, nonce: String) = true
-        }
-        val model = CustomerViewModel(repo, true, locker = locker, clock = { testScheduler.currentTime })
-        runCurrent(); model.start("3001234567"); runCurrent()
-        model.askLockerSignin(); runCurrent(); model.confirmLockerSignin(); runCurrent()
-        assertEquals(CustomerRoute.Verify, model.state.value.route)
-        assertFalse(model.state.value.busy); assertEquals(0, repo.exchanges)
-        model.verify("123456"); runCurrent()
-        assertEquals(CustomerRoute.SetPassword, model.state.value.route)
-    }
-
 }

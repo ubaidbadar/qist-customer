@@ -37,9 +37,9 @@ class HttpCustomerRepositoryTest {
     }
     @Test fun `server error remains visible and code response never logs in`() = runBlocking {
         val session = MemorySession()
-        val repository = HttpCustomerRepository(session, "https://example.com/", client { 503 to """{"error":{"message":"Locker verification is unavailable"}}""" })
-        try { repository.remoteChallenge("03001234567", "n".repeat(43)); fail("Expected failure") }
-        catch (error: CustomerApiException) { assertEquals(503, error.status); assertEquals("Locker verification is unavailable", error.message) }
+        val repository = HttpCustomerRepository(session, "https://example.com/", client { 503 to """{"error":{"message":"WhatsApp verification is unavailable"}}""" })
+        try { repository.whatsappChallenge("03001234567", "n".repeat(43)); fail("Expected failure") }
+        catch (error: CustomerApiException) { assertEquals(503, error.status); assertEquals("WhatsApp verification is unavailable", error.message) }
         assertNull(session.token)
     }
     @Test fun `malformed success tokens cannot persist a sign in session`() = runBlocking {
@@ -238,29 +238,26 @@ class HttpCustomerRepositoryTest {
         catch (error: CustomerApiException) { assertEquals(401, error.status) }
     }
 
-    @Test fun `device approval pending and password proof cannot persist a session`() = runBlocking {
-        val session = MemorySession(); val requests = mutableListOf<Request>()
-        var reply = """{"data":{"state":"pending"}}"""
-        val repository = HttpCustomerRepository(session, "https://example.com/", client { requests.add(it); 200 to reply })
-        assertEquals("pending", repository.claimDevice("a".repeat(24), "n".repeat(43)).state)
-        assertNull(session.token)
-        reply = """{"data":{"next":"password","phone":"03001234567","setupToken":"${"p".repeat(43)}"}}"""
-        val identity = repository.exchangeDevice("t".repeat(43), "n".repeat(43))
-        assertEquals("password", identity.next); assertNull(session.token)
-        assertFalse(identity.toString().contains("p".repeat(43)))
-        assertTrue(requests.all { it.header("Authorization") == null })
-    }
-    @Test fun `only backend issued valid device sessions are persisted`() = runBlocking {
-        for (next in listOf("unknown", "session")) {
-            val session = MemorySession()
-            val repository = HttpCustomerRepository(session, "https://example.com/", client { 200 to """{"data":{"next":"$next","accessToken":true,"expiresAt":"2099-01-01T00:00:00Z"}}""" })
-            try { repository.exchangeDevice("t".repeat(43), "n".repeat(43)); fail("Expected invalid session rejection") }
-            catch (_: CustomerResponseException) { assertNull(session.token) }
-        }
+    @Test fun `WhatsApp proof cannot persist a session`() = runBlocking {
         val session = MemorySession()
-        val repository = HttpCustomerRepository(session, "https://example.com/", client { 200 to """{"data":{"next":"session","accessToken":"verified-token","expiresAt":"2099-01-01T00:00:00Z"}}""" })
-        assertEquals("session", repository.exchangeDevice("t".repeat(43), "n".repeat(43)).next)
-        assertEquals("verified-token", session.token)
+        val repository = HttpCustomerRepository(session, "https://example.com/", client { request ->
+            assertTrue(request.url.encodedPath.endsWith("/auth/whatsapp/verify"))
+            val body = okio.Buffer(); request.body!!.writeTo(body)
+            assertTrue(body.readUtf8().contains("\"passwordReset\":true"))
+            200 to """{"data":{"next":"password","phone":"03001234567","setupToken":"${"p".repeat(43)}"}}"""
+        })
+        val proof = repository.verifyWhatsApp("a".repeat(24), "n".repeat(43), "123456")
+        assertEquals("password", proof.next)
+        assertNull(session.token)
+        assertFalse(proof.toString().contains("p".repeat(43)))
     }
 
+    @Test fun `legacy WhatsApp session response is rejected`() = runBlocking {
+        val session = MemorySession()
+        val repository = HttpCustomerRepository(session, "https://example.com/", client {
+            200 to """{"data":{"next":"session","accessToken":"legacy-token","expiresAt":"2099-01-01T00:00:00Z"}}"""
+        })
+        try { repository.verifyWhatsApp("a".repeat(24), "n".repeat(43), "123456"); fail("Expected proof only") }
+        catch (_: CustomerResponseException) { assertNull(session.token) }
+    }
 }
