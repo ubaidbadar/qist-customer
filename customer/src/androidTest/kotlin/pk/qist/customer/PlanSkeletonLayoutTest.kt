@@ -20,6 +20,7 @@ class PlanSkeletonLayoutTest {
 
     @Test fun summaryCardAndRowsKeepTheirBoundsWhenPlanLoads() {
         var loading by mutableStateOf(true)
+        var openedDocuments = false
         val data = DashboardSample(
             name = "Customer", phone = "", model = "Test device", amount = "7,500",
             dueDate = "15 Nov 2026", days = 5, paid = 1, total = 6,
@@ -31,13 +32,16 @@ class PlanSkeletonLayoutTest {
             nextCursor = null,
         )
         compose.setContent { QistTheme {
-            if (loading) PlanSkeleton() else PlanDetails(data, null) {}
+            if (loading) PlanSkeleton() else PlanDetails(data, null, onDocuments = { openedDocuments = true }) {}
         } }
 
         val before = compose.onNodeWithTag("plan-summary-card").getUnclippedBoundsInRoot()
         val beforeRows = (0 until 4).map {
             compose.onAllNodesWithTag("plan-fact-row")[it].getUnclippedBoundsInRoot()
         }
+
+        compose.onNodeWithText("Documents").assertIsNotEnabled()
+        val beforeDocuments = compose.onNodeWithText("Documents").getUnclippedBoundsInRoot()
 
         compose.runOnIdle { loading = false }
 
@@ -47,6 +51,12 @@ class PlanSkeletonLayoutTest {
         }
         assertEquals(before.top, after.top)
         assertEquals(before.height, after.height)
+        val documents = compose.onNodeWithText("Documents")
+        val afterDocuments = documents.getUnclippedBoundsInRoot()
+        assertEquals(beforeDocuments.top, afterDocuments.top)
+        org.junit.Assert.assertTrue(afterDocuments.top >= after.top && afterDocuments.bottom <= after.bottom)
+        documents.performScrollTo().assertHasClickAction().performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(openedDocuments) }
         beforeRows.zip(afterRows).forEach { (skeleton, loaded) ->
             assertEquals(skeleton.top, loaded.top)
             assertEquals(skeleton.height, loaded.height)
