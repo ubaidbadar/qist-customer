@@ -209,18 +209,16 @@ internal fun HomeSkeleton() {
             }
         }
         Panel(Modifier.testTag("home-payments-card")) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
+            HomePaymentsHeader(
+                title = {
                     SkeletonTypographyLine(150.dp, 18.dp, MaterialTheme.typography.titleLarge,
                         copy("Recent payments", "حالیہ ادائیگیاں"))
-                }
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.alpha(0f)) {
-                        TextButton(onClick = {}) { Text(copy("View all", "تمام دیکھیں")) }
-                    }
-                    SkeletonBar(70.dp, 18.dp)
-                }
-            }
+                },
+                action = {
+                    SkeletonTypographyLine(44.dp, 12.dp, MaterialTheme.typography.labelLarge,
+                        copy("View all", "تمام دیکھیں"))
+                },
+            )
             repeat(2) {
                 HorizontalDivider(color = Divider)
                 Box(Modifier.padding(vertical = 12.dp)) { SkeletonPaymentRow() }
