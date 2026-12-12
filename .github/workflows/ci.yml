@@ -5,8 +5,11 @@ on:
     branches: [dev]
   pull_request:
     branches: [dev, stage, main]
-  workflow_call:
   workflow_dispatch:
+
+concurrency:
+  group: customer-ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -26,11 +29,9 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v6
       - name: Build and check
-        run: |
-          chmod +x gradlew
-          ./gradlew :customer:assembleDebug :customer:bundleRelease :customer:lintDebug :customer:lintRelease :customer:test --no-daemon
+        run: ./gradlew :customer:assembleDebug :customer:bundleRelease :customer:lintDebug :customer:lintRelease :customer:test --no-daemon
       - name: Upload debug APK
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: qist-customer-debug-${{ github.run_id }}-${{ github.run_attempt }}
           path: customer/build/outputs/apk/debug/*.apk
@@ -38,7 +39,7 @@ jobs:
           retention-days: 14
       - name: Upload check reports
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: qist-customer-reports-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -71,15 +72,15 @@ jobs:
             -Pqist.signing.storeFile="$SIGNING_FILE" \
             -Pqist.signing.storePassword="$KEYSTORE_PASSWORD" \
             -Pqist.signing.keyAlias="$KEY_ALIAS" \
-            -Pqist.signing.keyPassword="$KEY_PASSWORD" --no-daemon
+            -Pqist.signing.keyPassword="$KEY_PASSWORD" --no-daemon --no-configuration-cache
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --verbose --print-certs customer/build/outputs/apk/release/customer-release.apk
 
       - name: Upload signed validation APK
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
-          name: qist-customer-signed-validation-${{ github.run_id }}
+          name: qist-customer-signed-validation-${{ github.run_id }}-${{ github.run_attempt }}
           path: customer/build/outputs/apk/release/customer-release.apk
           if-no-files-found: error
           retention-days: 14
