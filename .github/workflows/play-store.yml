@@ -60,7 +60,7 @@ jobs:
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_FILE"
 
-          tasks=(:customer:assembleDebug :customer:bundleRelease :customer:lintDebug :customer:lintRelease :customer:test)
+          tasks=(:customer:bundleRelease :customer:lintDebug :customer:lintRelease :customer:test)
           if [[ "$GITHUB_REF_NAME" == main ]]; then
             tasks+=(:customer:assembleRelease)
           fi
@@ -91,14 +91,6 @@ jobs:
             customer/build/reports/
             customer/build/test-results/
           if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: qist-customer-debug-${{ github.run_id }}-${{ github.run_attempt }}
-          path: customer/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
           retention-days: 14
 
       - name: Upload signed APK
