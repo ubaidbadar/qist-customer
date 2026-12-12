@@ -27,6 +27,7 @@ import pk.qist.customer.ui.localization.copy
 import pk.qist.customer.ui.theme.*
 import pk.qist.customer.ui.plan.PlanSummaryFrame
 import pk.qist.customer.ui.plan.PlanFactFrame
+import pk.qist.customer.ui.plan.PlanHeader
 import pk.qist.customer.ui.plan.PlanChangeAction
 import pk.qist.customer.ui.phones.PlanStatusBadge
 
@@ -209,18 +210,16 @@ internal fun HomeSkeleton() {
             }
         }
         Panel(Modifier.testTag("home-payments-card")) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
+            HomePaymentsHeader(
+                title = {
                     SkeletonTypographyLine(150.dp, 18.dp, MaterialTheme.typography.titleLarge,
                         copy("Recent payments", "حالیہ ادائیگیاں"))
-                }
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.alpha(0f)) {
-                        TextButton(onClick = {}) { Text(copy("View all", "تمام دیکھیں")) }
-                    }
-                    SkeletonBar(70.dp, 18.dp)
-                }
-            }
+                },
+                action = {
+                    SkeletonTypographyLine(44.dp, 12.dp, MaterialTheme.typography.labelLarge,
+                        copy("View all", "تمام دیکھیں"))
+                },
+            )
             repeat(2) {
                 HorizontalDivider(color = Divider)
                 Box(Modifier.padding(vertical = 12.dp)) { SkeletonPaymentRow() }
@@ -232,7 +231,7 @@ internal fun HomeSkeleton() {
 @Composable
 internal fun PlanSkeleton() {
     Column(Modifier.fillMaxWidth().padding(QistSpacing.Screen), verticalArrangement = Arrangement.spacedBy(QistSpacing.Section)) {
-        Text(copy("My plan", "میرا منصوبہ"), style = MaterialTheme.typography.headlineMedium)
+        PlanHeader(loading = true)
         PlanSummaryFrame(header = {
             SkeletonBlock(Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {

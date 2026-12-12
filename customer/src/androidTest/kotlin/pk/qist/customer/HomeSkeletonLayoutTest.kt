@@ -22,6 +22,7 @@ class HomeSkeletonLayoutTest {
 
     @Test fun headerAndInstallmentCardStayAnchoredWhenDataAppears() {
         var loading by mutableStateOf(true)
+        var openedPayments = false
         val data = DashboardSample(
             name = "Rana Umar", phone = "", model = "Phone", amount = "7,500",
             dueDate = "15 Nov 2026", days = 5, paid = 1, total = 4,
@@ -35,7 +36,7 @@ class HomeSkeletonLayoutTest {
         compose.setContent {
             QistTheme {
                 if (loading) HomeSkeleton()
-                else HomeOverview(data, null, false, {}, {}, {}, {}, {})
+                else HomeOverview(data, null, false, {}, { openedPayments = true }, {}, {}, {})
             }
         }
 
@@ -49,6 +50,14 @@ class HomeSkeletonLayoutTest {
         assertEquals(beforeCard.top, afterCard.top)
         assertEquals(beforeCard.left, afterCard.left)
         assertEquals(beforeCard.height, afterCard.height)
+
+        // The title must start at the shared panel inset, not below an oversized action.
+        val paymentsCard = compose.onNodeWithTag("home-payments-card").getUnclippedBoundsInRoot()
+        val paymentsTitle = compose.onNodeWithText("Recent payments").getUnclippedBoundsInRoot()
+        assertEquals(paymentsTitle.left - paymentsCard.left, paymentsTitle.top - paymentsCard.top)
+        compose.onNodeWithText("No payments recorded yet.").assertExists()
+        compose.onNodeWithText("View all").performScrollTo().assertHasClickAction().performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(openedPayments) }
     }
 
     @Test fun completedPlanUsesTheSameFirstCardHeightAsSkeleton() {

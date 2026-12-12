@@ -9,6 +9,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import pk.qist.customer.R
 import pk.qist.customer.data.DashboardSample
 import pk.qist.customer.ui.components.AccountMessage
@@ -35,7 +36,7 @@ import pk.qist.customer.ui.theme.PaidGreen
 internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: () -> Unit = {}, onChange: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(QistSpacing.Screen)) {
         item(key = "title", contentType = "heading") {
-            Text(copy("My plan", "میرا منصوبہ"), style = MaterialTheme.typography.headlineMedium)
+            PlanHeader(onDocuments = onDocuments.takeIf { data.id != null })
             Spacer(Modifier.height(QistSpacing.Section))
             if (message != null) { AccountMessage(message); Spacer(Modifier.height(QistSpacing.Section)) }
         }
@@ -43,12 +44,32 @@ internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: (
             Panel { Text(copy("No plan available.", "کوئی منصوبہ دستیاب نہیں۔")) }
         } else {
             item(key = "summary", contentType = "summary") {
-                PlanSummary(data, onDocuments, onChange)
+                PlanSummary(data, onChange)
                 Spacer(Modifier.height(QistSpacing.Section))
             }
             panelSection("schedule", data.schedule, { it.number.toString() }, title = {
                 Text(copy("Schedule", "اقساط کا شیڈول"), style = MaterialTheme.typography.titleLarge)
             }) { installment -> ScheduleRow(installment, cancelled = data.status == "cancelled") }
+        }
+    }
+}
+
+@Composable
+internal fun PlanHeader(onDocuments: (() -> Unit)? = null, loading: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item),
+    ) {
+        Text(copy("My plan", "میرا منصوبہ"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+        if (loading || onDocuments != null) {
+            TextButton(
+                onClick = onDocuments ?: {},
+                enabled = !loading,
+                modifier = if (loading) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+            ) {
+                Text(copy("Documents", "دستاویزات"))
+            }
         }
     }
 }
@@ -61,7 +82,6 @@ internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: (
 @Composable
 internal fun PlanSummaryFrame(
     header: @Composable RowScope.() -> Unit,
-    onDocuments: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Panel(Modifier.testTag("plan-summary-card")) {
@@ -72,16 +92,6 @@ internal fun PlanSummaryFrame(
             content = header,
         )
         content()
-        HorizontalDivider(color = Divider)
-        DetailRow(
-            title = copy("Documents", "دستاویزات"),
-            subtitle = copy("View plan documents", "منصوبے کی دستاویزات دیکھیں"),
-            value = "",
-            icon = R.drawable.detail_document,
-            contentPadding = PaddingValues(top = QistSpacing.Item),
-            enabled = onDocuments != null,
-            onClick = onDocuments ?: {},
-        )
     }
 }
 
@@ -119,7 +129,7 @@ internal fun PlanChangeAction(onClick: () -> Unit, placeholder: Boolean = false)
 }
 
 @Composable
-private fun PlanSummary(data: DashboardSample, onDocuments: () -> Unit, onChange: () -> Unit) {
+private fun PlanSummary(data: DashboardSample, onChange: () -> Unit) {
     PlanSummaryFrame(header = {
         ScreenBadge(R.drawable.phone_outline, Blue, BlueBackground, 44)
         Column(Modifier.weight(1f)) {
@@ -127,7 +137,7 @@ private fun PlanSummary(data: DashboardSample, onDocuments: () -> Unit, onChange
             Caption(data.retailer)
         }
         PlanChangeAction(onChange)
-    }, onDocuments = onDocuments) {
+    }) {
         Fact(copy("Total price", "کل قیمت"), money(data.totalPrice))
         Fact(copy("Advance paid", "پیشگی ادائیگی"), money(data.advance))
         Fact(copy("Installment", "قسط"), money(data.installment))

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,9 +41,6 @@ class PlanSkeletonLayoutTest {
             compose.onAllNodesWithTag("plan-fact-row")[it].getUnclippedBoundsInRoot()
         }
 
-        compose.onNodeWithText("Documents").assertIsNotEnabled()
-        val beforeDocuments = compose.onNodeWithText("Documents").getUnclippedBoundsInRoot()
-
         compose.runOnIdle { loading = false }
 
         val after = compose.onNodeWithTag("plan-summary-card").getUnclippedBoundsInRoot()
@@ -51,12 +49,13 @@ class PlanSkeletonLayoutTest {
         }
         assertEquals(before.top, after.top)
         assertEquals(before.height, after.height)
+        val title = compose.onNodeWithText("My plan").getUnclippedBoundsInRoot()
         val documents = compose.onNodeWithText("Documents")
-        val afterDocuments = documents.getUnclippedBoundsInRoot()
-        assertEquals(beforeDocuments.top, afterDocuments.top)
-        org.junit.Assert.assertTrue(afterDocuments.top >= after.top && afterDocuments.bottom <= after.bottom)
-        documents.performScrollTo().assertHasClickAction().performClick()
-        compose.runOnIdle { org.junit.Assert.assertTrue(openedDocuments) }
+        val button = documents.getUnclippedBoundsInRoot()
+        assertTrue(button.left >= title.right)
+        assertTrue(button.bottom <= after.top)
+        documents.assertHasClickAction().performClick()
+        compose.runOnIdle { assertTrue(openedDocuments) }
         beforeRows.zip(afterRows).forEach { (skeleton, loaded) ->
             assertEquals(skeleton.top, loaded.top)
             assertEquals(skeleton.height, loaded.height)
