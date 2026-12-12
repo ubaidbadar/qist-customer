@@ -19,6 +19,8 @@ import pk.qist.customer.ui.components.SkeletonBlock
 import pk.qist.customer.ui.components.SkeletonTypographyLine
 import pk.qist.customer.ui.components.panelSection
 import pk.qist.customer.ui.localization.copy
+import pk.qist.customer.ui.localization.LocalUrdu
+import pk.qist.customer.ui.localization.paymentMethodLabel
 import pk.qist.customer.ui.payments.paymentHeader
 import pk.qist.customer.ui.phones.PlanStatusBadge
 import pk.qist.customer.ui.plan.PlanChangeAction
@@ -99,8 +101,11 @@ private fun PaymentsSkeletonRow() {
     DetailRowFrame(
         badge = { SkeletonBlock(Modifier.size(36.dp)) },
         label = {
-            SkeletonTypographyLine(110.dp, 14.dp, MaterialTheme.typography.titleMedium)
-            SkeletonTypographyLine(120.dp, 12.dp, MaterialTheme.typography.bodyMedium)
+            SkeletonTypographyLine(110.dp, 14.dp, MaterialTheme.typography.titleMedium,
+                copy("Installment 1", "قسط 1"))
+            val method = paymentMethodLabel("cash", LocalUrdu.current)
+            SkeletonTypographyLine(120.dp, 12.dp, MaterialTheme.typography.bodyMedium,
+                "01 Nov 2026 · $method")
         },
         value = { SkeletonTypographyLine(95.dp, 14.dp, MaterialTheme.typography.titleMedium) },
         trailing = { SkeletonBlock(Modifier.size(18.dp)) },
