@@ -2,23 +2,26 @@ name: Customer Google Play CD
 
 on:
   push:
-    branches: [stage, main]
+    branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
-# Serialise all Play uploads across both branches.
+# Serialise internal-testing uploads. A newer push queues behind the
+# current upload instead of racing it for the next version code.
 concurrency:
   group: qist-customer-google-play
   cancel-in-progress: false
 
 jobs:
   publish:
-    name: Check, build and publish to Google Play
+    name: Check, build and publish to Google Play internal testing
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Verify lossless image and logo assets
         run: python3 qa/verify_lossless_assets.py
       - uses: actions/setup-java@v6
@@ -27,22 +30,146 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Select track and version code
+      - name: Select internal-testing version code
         id: release
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         shell: bash
         run: |
           set -euo pipefail
-          case "$GITHUB_REF_NAME" in
-            stage) TRACK=internal ;;
-            main) TRACK=production ;;
-            *) echo "::error::Unsupported release branch"; exit 1 ;;
-          esac
-          # Seconds since 2020 plus a floor keep codes increasing across branches and reruns.
-          VERSION_CODE=$(python3 -c 'import time; print(int(time.time()) - 1577836800 + 1000000)')
-          echo "track=$TRACK" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          if [[ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            echo "::error::Missing PLAY_SERVICE_ACCOUNT_JSON. See docs/PLAY_STORE_RELEASE.md."
+            exit 1
+          fi
+          python3 <<'PY'
+          import base64
+          import json
+          import os
+          import subprocess
+          import tempfile
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
 
-      - name: Check app and build signed release outputs
+          PACKAGE_NAME = "pk.qist.customer"
+          TRACK = "internal"
+          # The live internal release before this workflow change. This is
+          # only a floor; Play's bundle library is the source of truth.
+          FLOOR_CODE = 220087369
+
+          def b64url(data: bytes) -> str:
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+          def request_json(method, url, token=None, body=None, form=None):
+              headers = {"Accept": "application/json"}
+              data = None
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              if body is not None:
+                  data = json.dumps(body).encode("utf-8")
+                  headers["Content-Type"] = "application/json"
+              elif form is not None:
+                  data = urllib.parse.urlencode(form).encode("utf-8")
+                  headers["Content-Type"] = "application/x-www-form-urlencoded"
+              request = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      payload = response.read().decode("utf-8")
+                      return json.loads(payload) if payload else {}
+              except urllib.error.HTTPError as error:
+                  detail = error.read().decode("utf-8", errors="replace")[:2000]
+                  raise SystemExit(f"Google API {method} {url} failed ({error.code}): {detail}") from error
+
+          def access_token(service_account):
+              now = int(time.time())
+              token_uri = service_account.get("token_uri") or "https://oauth2.googleapis.com/token"
+              header = {"alg": "RS256", "typ": "JWT"}
+              claims = {
+                  "iss": service_account["client_email"],
+                  "scope": "https://www.googleapis.com/auth/androidpublisher",
+                  "aud": token_uri,
+                  "iat": now,
+                  "exp": now + 3600,
+              }
+              signing_input = ".".join(
+                  [
+                      b64url(json.dumps(header, separators=(",", ":")).encode("utf-8")),
+                      b64url(json.dumps(claims, separators=(",", ":")).encode("utf-8")),
+                  ]
+              )
+              key_path = None
+              try:
+                  with tempfile.NamedTemporaryFile("w", delete=False) as key_file:
+                      key_path = key_file.name
+                      os.chmod(key_path, 0o600)
+                      key_file.write(service_account["private_key"])
+                  signature = subprocess.run(
+                      ["openssl", "dgst", "-sha256", "-sign", key_path],
+                      input=signing_input.encode("ascii"),
+                      stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE,
+                      check=True,
+                  ).stdout
+              finally:
+                  if key_path:
+                      Path(key_path).unlink(missing_ok=True)
+              assertion = f"{signing_input}.{b64url(signature)}"
+              token = request_json(
+                  "POST",
+                  token_uri,
+                  form={
+                      "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                      "assertion": assertion,
+                  },
+              )
+              if not token.get("access_token"):
+                  raise SystemExit("Google OAuth token response did not contain an access token")
+              return token["access_token"]
+
+          file_code = 0
+          version_file = Path("build-customer.txt")
+          if version_file.is_file():
+              raw_code = version_file.read_text(encoding="utf-8").strip()
+              if not raw_code.isdigit():
+                  raise SystemExit(f"Invalid build-customer.txt value: {raw_code!r}")
+              file_code = int(raw_code)
+
+          service_account = json.loads(os.environ["PLAY_SERVICE_ACCOUNT_JSON"])
+          token = access_token(service_account)
+          base_url = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE_NAME}"
+          edit = request_json("POST", f"{base_url}/edits", token=token, body={})
+          edit_id = edit.get("id")
+          if not edit_id:
+              raise SystemExit("Google Play edit response did not contain an edit ID")
+          try:
+              bundles = request_json("GET", f"{base_url}/edits/{edit_id}/bundles", token=token)
+              play_codes = [
+                  int(bundle["versionCode"])
+                  for bundle in bundles.get("bundles", [])
+                  if str(bundle.get("versionCode", "")).isdigit()
+              ]
+          finally:
+              try:
+                  request_json("DELETE", f"{base_url}/edits/{edit_id}", token=token)
+              except SystemExit as error:
+                  print(f"::warning::Could not delete the read-only Play edit: {error}")
+
+          play_latest_code = max(play_codes, default=0)
+          base_code = max(file_code, FLOOR_CODE, play_latest_code)
+          version_code = base_code + 1
+          print(
+              f"track={TRACK} version_code={version_code} "
+              f"(base={base_code}, file={file_code}, floor={FLOOR_CODE}, play_latest={play_latest_code})"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"track={TRACK}\n")
+              output.write(f"base_code={base_code}\n")
+              output.write(f"version_code={version_code}\n")
+          PY
+
+      - name: Check app and build signed release bundle
         env:
           VERSION_CODE: ${{ steps.release.outputs.version_code }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -60,26 +187,14 @@ jobs:
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_FILE"
 
-          tasks=(:customer:bundleRelease :customer:lintDebug :customer:lintRelease :customer:test)
-          if [[ "$GITHUB_REF_NAME" == main ]]; then
-            tasks+=(:customer:assembleRelease)
-          fi
-          ./gradlew "${tasks[@]}" --no-daemon --no-configuration-cache
+          ./gradlew :customer:bundleRelease :customer:lintDebug :customer:lintRelease :customer:test \
+            --no-daemon --no-configuration-cache
           test -s customer/build/outputs/bundle/release/customer-release.aab
           signature_report=$(LC_ALL=C jarsigner -verify customer/build/outputs/bundle/release/customer-release.aab)
           printf '%s\n' "$signature_report"
           if [[ $'\n'"$signature_report"$'\n' != *$'\njar verified.\n'* ]]; then
             echo "::error::The release bundle does not have a verified signature."
             exit 1
-          fi
-
-          if [[ "$GITHUB_REF_NAME" == main ]]; then
-            APK="customer/build/outputs/apk/release/customer-release.apk"
-            test -s "$APK"
-            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-            test -n "$APKSIGNER"
-            "$APKSIGNER" verify --verbose "$APK"
-            sha256sum "$APK" > "$APK.sha256"
           fi
 
       - name: Upload check reports
@@ -93,34 +208,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload signed APK
-        if: github.ref_name == 'main'
-        uses: actions/upload-artifact@v7
-        with:
-          name: qist-customer-signed-apk-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            customer/build/outputs/apk/release/customer-release.apk
-            customer/build/outputs/apk/release/customer-release.apk.sha256
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload signed bundle and R8 mapping
         uses: actions/upload-artifact@v7
         with:
-          name: qist-customer-${{ steps.release.outputs.track }}-${{ steps.release.outputs.version_code }}
+          name: qist-customer-internal-${{ steps.release.outputs.version_code }}
           path: |
             customer/build/outputs/bundle/release/customer-release.aab
             customer/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish release
+      - name: Publish to internal testing
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: pk.qist.customer
           releaseFiles: customer/build/outputs/bundle/release/customer-release.aab
           mappingFile: customer/build/outputs/mapping/release/mapping.txt
-          tracks: ${{ steps.release.outputs.track }}
+          tracks: internal
           status: completed
-          releaseName: ${{ github.ref_name }}-${{ steps.release.outputs.version_code }}
+          releaseName: main-${{ steps.release.outputs.version_code }}
+
+      - name: Record published version code
+        if: success()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "${{ steps.release.outputs.version_code }}" > build-customer.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add build-customer.txt
+          if git diff --cached --quiet; then
+            echo "build-customer.txt already records ${{ steps.release.outputs.version_code }}"
+            exit 0
+          fi
+          git commit -m "[skip ci] Bump versionCode to ${{ steps.release.outputs.version_code }}"
+          git push origin "HEAD:main"
