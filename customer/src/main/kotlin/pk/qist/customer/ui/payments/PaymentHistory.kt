@@ -3,6 +3,7 @@ package pk.qist.customer.ui.payments
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -31,24 +32,16 @@ import pk.qist.customer.ui.theme.QistSpacing
 internal fun PaymentHistory(data: DashboardSample, busy: Boolean, message: String?, onMore: () -> Unit, onReceipt: (PaymentSample) -> Unit) {
     if (data.payments.isEmpty()) { EmptyPaymentHistory(message); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(QistSpacing.Screen)) {
-        item(key = "title", contentType = "heading") {
-            CustomerPageHeader(copy("Payments", "ادائیگیاں"))
-            Spacer(Modifier.height(QistSpacing.Section))
-            if (message != null) { AccountMessage(message); Spacer(Modifier.height(QistSpacing.Section)) }
-        }
-        item(key = "summary", contentType = "summary") {
-            PaymentSummaryCards(
-                paid = {
-                    Caption(copy("Total paid", "کل ادا شدہ"))
-                    Text(money(data.paidTotal), color = PaidGreen, style = MaterialTheme.typography.titleLarge)
-                },
-                remaining = {
-                    Caption(copy("Remaining", "باقی"))
-                    Text(money(data.remaining), style = MaterialTheme.typography.titleLarge)
-                },
-            )
-            Spacer(Modifier.height(QistSpacing.Section))
-        }
+        paymentHeader(message,
+            paid = {
+                Caption(copy("Total paid", "کل ادا شدہ"))
+                Text(money(data.paidTotal), color = PaidGreen, style = MaterialTheme.typography.titleLarge)
+            },
+            remaining = {
+                Caption(copy("Remaining", "باقی"))
+                Text(money(data.remaining), style = MaterialTheme.typography.titleLarge)
+            },
+        )
         panelSection("payments", data.payments, { it.id }, title = {
             Text(copy("History", "ادائیگیوں کی تفصیل"), style = MaterialTheme.typography.titleLarge)
         }, footer = if (data.nextCursor == null) null else ({
@@ -63,6 +56,24 @@ internal fun PaymentHistory(data: DashboardSample, busy: Boolean, message: Strin
     }
 }
 
+internal fun LazyListScope.paymentHeader(
+    message: String?,
+    paid: @Composable ColumnScope.() -> Unit,
+    remaining: @Composable ColumnScope.() -> Unit,
+) {
+    item(key = "title", contentType = "heading") {
+        CustomerPageHeader(copy("Payments", "ادائیگیاں"))
+        Spacer(Modifier.height(QistSpacing.Section))
+        if (message != null) {
+            AccountMessage(message)
+            Spacer(Modifier.height(QistSpacing.Section))
+        }
+    }
+    item(key = "summary", contentType = "summary") {
+        PaymentSummaryCards(paid, remaining)
+        Spacer(Modifier.height(QistSpacing.Section))
+    }
+}
 
 /** Keeps the paid/remaining cards identical in loading and loaded states. */
 @Composable

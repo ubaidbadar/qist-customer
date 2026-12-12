@@ -5,7 +5,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Form values are owned locally; the screen's existing operation owner guards actual network writes. */
 internal class CustomerForm<T>(
@@ -26,12 +25,4 @@ internal class CustomerForm<T>(
 internal fun <T> rememberCustomerForm(initial: T, identity: Any? = Unit, valid: (T) -> Boolean): CustomerForm<T> {
     val validator = rememberUpdatedState(valid)
     return remember(identity) { CustomerForm(mutableStateOf(initial)) { validator.value(it) } }
-}
-
-/** Only for non-secret text such as the existing phone input. */
-@Composable
-internal fun rememberRestorableTextForm(initial: String, valid: (String) -> Boolean): CustomerForm<String> {
-    val values = rememberSaveable { mutableStateOf(initial) }
-    val validator = rememberUpdatedState(valid)
-    return remember(values) { CustomerForm(values) { validator.value(it) } }
 }

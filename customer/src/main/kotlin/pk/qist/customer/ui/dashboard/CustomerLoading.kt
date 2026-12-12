@@ -18,13 +18,13 @@ import pk.qist.customer.ui.components.SkeletonBar
 import pk.qist.customer.ui.components.SkeletonBlock
 import pk.qist.customer.ui.components.SkeletonTypographyLine
 import pk.qist.customer.ui.components.panelSection
-import pk.qist.customer.ui.components.CustomerPageHeader
 import pk.qist.customer.ui.localization.copy
-import pk.qist.customer.ui.payments.PaymentSummaryCards
+import pk.qist.customer.ui.payments.paymentHeader
 import pk.qist.customer.ui.phones.PlanStatusBadge
 import pk.qist.customer.ui.plan.PlanChangeAction
 import pk.qist.customer.ui.plan.PlanFactFrame
 import pk.qist.customer.ui.plan.PlanPageHeader
+import pk.qist.customer.ui.plan.planLength
 import pk.qist.customer.ui.plan.PlanSummaryFrame
 import pk.qist.customer.ui.theme.QistSpacing
 
@@ -74,23 +74,16 @@ internal fun CustomerLoading(tab: CustomerTab, onTab: (CustomerTab) -> Unit) {
 @Composable
 internal fun PaymentsSkeleton() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(QistSpacing.Screen)) {
-        item(key = "title", contentType = "heading") {
-            CustomerPageHeader(copy("Payments", "ادائیگیاں"))
-            Spacer(Modifier.height(QistSpacing.Section))
-        }
-        item(key = "summary", contentType = "summary") {
-            PaymentSummaryCards(
-                paid = {
-                    SkeletonTypographyLine(70.dp, 13.dp, MaterialTheme.typography.bodyMedium, copy("Total paid", "کل ادا شدہ"))
-                    SkeletonTypographyLine(120.dp, 21.dp, MaterialTheme.typography.titleLarge)
-                },
-                remaining = {
-                    SkeletonTypographyLine(80.dp, 13.dp, MaterialTheme.typography.bodyMedium, copy("Remaining", "باقی"))
-                    SkeletonTypographyLine(90.dp, 21.dp, MaterialTheme.typography.titleLarge)
-                },
-            )
-            Spacer(Modifier.height(QistSpacing.Section))
-        }
+        paymentHeader(null,
+            paid = {
+                SkeletonTypographyLine(70.dp, 13.dp, MaterialTheme.typography.bodyMedium, copy("Total paid", "کل ادا شدہ"))
+                SkeletonTypographyLine(120.dp, 21.dp, MaterialTheme.typography.titleLarge)
+            },
+            remaining = {
+                SkeletonTypographyLine(80.dp, 13.dp, MaterialTheme.typography.bodyMedium, copy("Remaining", "باقی"))
+                SkeletonTypographyLine(90.dp, 21.dp, MaterialTheme.typography.titleLarge)
+            },
+        )
         panelSection("payments-loading", listOf(0, 1), { it.toString() }, title = {
             Text(copy("History", "ادائیگیوں کی تفصیل"), style = MaterialTheme.typography.titleLarge)
         }) {
@@ -187,10 +180,14 @@ internal fun PlanSkeleton() {
             }
             PlanChangeAction(onClick = {}, placeholder = true)
         }) {
-            repeat(4) {
+            repeat(4) { index ->
                 PlanFactFrame(
                     label = { SkeletonTypographyLine(90.dp, 13.dp, MaterialTheme.typography.bodyLarge) },
-                    value = { SkeletonTypographyLine(80.dp, 14.dp, MaterialTheme.typography.titleMedium) },
+                    value = {
+                        // The length includes a frequency and can wrap in the half-width value column.
+                        val reserve = if (index == 3) planLength(12, "monthly") else "0"
+                        SkeletonTypographyLine(80.dp, 14.dp, MaterialTheme.typography.titleMedium, reserve)
+                    },
                 )
             }
         }

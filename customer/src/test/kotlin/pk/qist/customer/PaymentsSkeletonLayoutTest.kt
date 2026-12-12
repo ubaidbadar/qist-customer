@@ -8,6 +8,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import pk.qist.customer.data.DashboardSample
 import pk.qist.customer.data.PaymentSample
 import pk.qist.customer.ui.dashboard.PaymentsSkeleton
@@ -16,6 +18,8 @@ import pk.qist.customer.ui.theme.QistTheme
 
 /** Confirms Payments loading placeholders preserve the real summary and history geometry. */
 @RunWith(AndroidJUnit4::class)
+@Config(application = android.app.Application::class, qualifiers = "w430dp-h900dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PaymentsSkeletonLayoutTest {
     @get:Rule val compose = createComposeRule()
 

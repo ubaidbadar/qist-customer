@@ -137,9 +137,14 @@ private fun PlanSummary(data: DashboardSample, onChange: () -> Unit) {
         Fact(copy("Total price", "کل قیمت"), money(data.totalPrice))
         Fact(copy("Advance paid", "پیشگی ادائیگی"), money(data.advance))
         Fact(copy("Installment", "قسط"), money(data.installment))
-        val frequency = frequencyLabel(data.frequency, LocalUrdu.current)
-        Fact(copy("Plan length", "مدت"), copy("${data.total} installments · $frequency", "${data.total} اقساط · $frequency"))
+        Fact(copy("Plan length", "مدت"), planLength(data.total, data.frequency))
     }
+}
+
+@Composable
+internal fun planLength(total: Int, frequency: String): String {
+    val label = frequencyLabel(frequency, LocalUrdu.current)
+    return copy("$total installments · $label", "$total اقساط · $label")
 }
 
 @Composable
