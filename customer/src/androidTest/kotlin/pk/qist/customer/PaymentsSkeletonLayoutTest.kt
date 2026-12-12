@@ -56,12 +56,12 @@ class PaymentsSkeletonLayoutTest {
             compose.onAllNodesWithTag("payments-history-row")[it].getUnclippedBoundsInRoot()
         }
         assertEquals(paidBefore.top, paidAfter.top)
-        assertEquals(paidBefore.height, paidAfter.height)
+        assertEquals(paidBefore.bottom - paidBefore.top, paidAfter.bottom - paidAfter.top)
         assertEquals(remainingBefore.top, remainingAfter.top)
-        assertEquals(remainingBefore.height, remainingAfter.height)
+        assertEquals(remainingBefore.bottom - remainingBefore.top, remainingAfter.bottom - remainingAfter.top)
         rowsBefore.zip(rowsAfter).forEach { (skeleton, loaded) ->
             assertEquals(skeleton.top, loaded.top)
-            assertEquals(skeleton.height, loaded.height)
+            assertEquals(skeleton.bottom - skeleton.top, loaded.bottom - loaded.top)
         }
     }
 }

@@ -46,10 +46,10 @@ class PlanSkeletonLayoutTest {
             compose.onAllNodesWithTag("plan-fact-row")[it].getUnclippedBoundsInRoot()
         }
         assertEquals(before.top, after.top)
-        assertEquals(before.height, after.height)
+        assertEquals(before.bottom - before.top, after.bottom - after.top)
         beforeRows.zip(afterRows).forEach { (skeleton, loaded) ->
             assertEquals(skeleton.top, loaded.top)
-            assertEquals(skeleton.height, loaded.height)
+            assertEquals(skeleton.bottom - skeleton.top, loaded.bottom - loaded.top)
         }
     }
 }
