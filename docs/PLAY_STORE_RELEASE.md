@@ -2,11 +2,13 @@
 
 | Branch | Purpose | On push |
 | --- | --- | --- |
-| main | Internal testing | Checks and signed AAB build, then upload to the Play internal track |
+| dev | Development | Build APK/AAB, Android Lint, unit-test tasks |
+| stage | Internal testing | Checks and signed AAB build, then upload to Play internal track |
+| main | Live release | Checks, signed APK and AAB build, then upload to Play production track |
 
-Every push to `main` deploys Qist Customer to Google Play internal testing. There is no separate stage or production upload in this workflow. Pull requests to `main` run Customer CI without release credentials and do not publish. Each release runs the checks and builds the signed bundle on the exact pushed commit. Only a successful build and signature verification can proceed to upload. For a signed APK without Play publishing, dispatch Customer CI manually on the branch you want to validate.
+Open pull requests from dev to stage, then stage to main. Pull requests run CI without release credentials. Each release runs the checks and builds the signed outputs in one Gradle invocation on the exact pushed commit. Only a successful build and verification can proceed to upload. On main, the same run also publishes the signed APK and its SHA-256 checksum as artifacts before the Play upload. For a signed APK without Play publishing, dispatch Customer CI manually on the branch you want to validate. Google Play review, account eligibility and Managed Publishing can delay availability even after upload succeeds. Production uses a completed release, not a percentage rollout.
 
-The package ID is `pk.qist.customer`. AABs are Play upload files. Customer CI provides debug APK artifacts for installation on a test device. Play release runs provide the signed bundle, R8 mapping and check reports as artifacts.
+The same package ID, pk.qist.customer, and upload key are used on both tracks. AABs are Play upload files. Customer CI provides debug APK artifacts for installation on a test device. Play release runs provide signed release artifacts and check reports.
 
 ## Required GitHub Actions secrets
 
@@ -20,21 +22,23 @@ Add these to **ubaidbadar/qist-customer**. Repository secrets are not copied fro
 
 Use the existing key only if it matches the upload certificate registered for this Play app. Keep credentials in GitHub secrets. The workflow does not need Cloudflare R2 secrets.
 
-Enable Google Play Android Developer API in the service account's Cloud project. Grant the service account access to this specific app in Play Console, including permission to release apps to testing tracks.
+Enable Google Play Android Developer API in the service account's Cloud project. Grant the service account access to this specific app in Play Console, including testing-track and production-release permissions.
+
+Before the first automated publication, create the Play app, configure Play App Signing, complete the required store listing and declarations, and upload the first signed AAB manually if the API requires initial app setup. Download the signed AAB from the CD run artifacts if publishing fails after the build. A draft app may require completing its initial draft release in Play Console before completed releases are accepted.
 
 ## Versioning
 
-The user-visible versionName stays in `customer/build.gradle.kts`. Update it deliberately for each product release.
+The user-visible versionName stays in customer/build.gradle.kts. Update it deliberately for each product release.
 
-Each `main` deploy bumps `versionCode` by exactly 1. Before building, the workflow reads the highest bundle version code already in Google Play, compares it with `build-customer.txt` and the pre-change internal release floor (`220087369`), and uses the highest value plus 1. This prevents reuse of a code from an earlier failed upload while avoiding the old time-based jumps.
+CD sets versionCode through qist.customer.versionCode using seconds since 2020-01-01 UTC plus 1,000,000. Uploads are serialised across stage and main. A rerun generates a fresh code. Check that the generated code is higher than any version already in Play before the first upload. Local builds default to code 1. This avoids separate branch counters colliding in the same Play app.
 
-After a successful internal-testing publish, the workflow writes the new code back into `build-customer.txt` on `main` with a `[skip ci]` commit, so recording the version does not trigger another deploy. That record step is best-effort; if `main` moved during the release and the record push is rejected, the next run still derives the correct next code from Google Play. Uploads are serialised, so queued pushes cannot race for the same code. A rerun after a failed publish selects the next unused code from Play rather than generating a time-based code.
+Main rebuilds a release AAB with a newer code rather than promoting the exact internal-track binary. Merge the tested stage changes into main to retain the same source.
 
 ## Checks and limitations
 
-The release job verifies lossless assets, builds the signed release bundle, runs Android Lint for debug and release, and runs the test aggregate task for `:customer`. A unit-test task reporting NO-SOURCE means there are no tests for that variant, not that test assertions passed. CI does not run emulator tests.
+CI runs assembleDebug, bundleRelease, lintDebug, lintRelease, the test aggregate task for :customer. A unit-test task reporting NO-SOURCE means there are no tests for that variant, not that test assertions passed. CI does not run emulator tests.
 
-Missing Play or signing secrets stop the release before upload. Check reports are collected when available. A failed Play upload leaves the built artifacts available. Publishing is not verified until a real Play upload succeeds.
+Missing signing secrets stop release builds before Gradle starts. Check reports are collected when available. A failed Play upload leaves the built artifacts available. Publishing is not verified until a real Play upload succeeds.
 
 The app currently uses sample data and demo sign-in. Store-readiness, privacy declarations and real backend integration remain separate product work.
 
