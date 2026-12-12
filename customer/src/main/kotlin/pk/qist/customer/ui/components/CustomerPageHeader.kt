@@ -36,7 +36,7 @@ internal fun CustomerPageHeader(
             )
             if (!stackAction) action?.invoke()
         }
-        if (stackAction && action != null) {
+        if (stackAction) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { action() }
         }
     }
