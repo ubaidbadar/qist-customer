@@ -30,9 +30,6 @@ import pk.qist.customer.ui.theme.*
 @Composable
 internal fun PaymentMethodsSheet(data: DashboardSample, onDismiss: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val copied = copy("Copied to clipboard", "کلپ بورڈ پر کاپی ہو گیا")
-    val error = copy("Could not copy account details.", "اکاؤنٹ کی تفصیل کاپی نہیں ہو سکی۔")
     CustomerBottomSheet(
         onDismiss = onDismiss,
         scrimColor = Navy.copy(alpha = 0.72f),
@@ -43,8 +40,7 @@ internal fun PaymentMethodsSheet(data: DashboardSample, onDismiss: () -> Unit) {
             Text(copy("Payment methods", "ادائیگی کے طریقے"), style = MaterialTheme.typography.titleLarge)
             Text(copy("Pay ${data.retailer} directly using any of these.", "${data.retailer} کو ان طریقوں سے براہ راست ادائیگی کریں۔"),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            PaymentMethods(data, compact = true) { success -> scope.launch { snackbar.accountMessage(if (success) copied else error, error = !success) } }
-            PaymentNotice()
+            PaymentMethods(data, snackbar, compact = true)
             CustomerSnackbarHost(snackbar)
             Pill(copy("Close", "بند کریں"), onDismiss)
         }
@@ -52,11 +48,17 @@ internal fun PaymentMethodsSheet(data: DashboardSample, onDismiss: () -> Unit) {
 }
 
 @Composable
-internal fun PaymentMethods(data: DashboardSample, compact: Boolean = false, onCopyResult: (Boolean) -> Unit) {
+internal fun PaymentMethods(data: DashboardSample, snackbar: SnackbarHostState, compact: Boolean = false) {
+    val scope = rememberCoroutineScope()
+    val copied = copy("Copied to clipboard", "کلپ بورڈ پر کاپی ہو گیا")
+    val error = copy("Could not copy account details.", "اکاؤنٹ کی تفصیل کاپی نہیں ہو سکی۔")
     if (data.paymentMethods.isEmpty()) Text(copy("Ask your retailer for payment details.", "ادائیگی کی تفصیل دکاندار سے پوچھیں۔"))
     data.paymentMethods.forEach { method ->
-        PaymentMethodCard(method, data.retailerAddress, compact, onCopyResult)
+        PaymentMethodCard(method, data.retailerAddress, compact) { success ->
+            scope.launch { snackbar.accountMessage(if (success) copied else error, error = !success) }
+        }
     }
+    PaymentNotice()
 }
 
 @Composable
@@ -92,7 +94,7 @@ private fun PaymentMethodCard(method: PaymentMethodSample, address: String, comp
 }
 
 @Composable
-internal fun PaymentNotice() {
+private fun PaymentNotice() {
     Surface(color = BlueBackground, shape = QistShapes.Option) {
         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             Icon(painterResource(R.drawable.payment_info), null, Modifier.size(18.dp), tint = Blue)

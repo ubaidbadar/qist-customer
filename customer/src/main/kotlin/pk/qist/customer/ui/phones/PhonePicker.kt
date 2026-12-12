@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.*
 import pk.qist.customer.R
 import pk.qist.customer.data.PlanChoice
+import pk.qist.customer.ui.components.CustomerBottomSheet
 import pk.qist.customer.ui.components.ScreenBadge
 import pk.qist.customer.ui.components.CustomerPageHeader
 import pk.qist.customer.ui.localization.copy
@@ -25,9 +26,11 @@ import pk.qist.customer.ui.theme.*
 @Composable
 internal fun PhonePicker(phones: List<PlanChoice>, selectedId: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     val groups = remember(phones) { phones.groupBy { when (it.status) { "completed", "cancelled" -> it.status; else -> "active" } } }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = QistShapes.Sheet, containerColor = Color.White, scrimColor = Navy.copy(alpha = 0.72f),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = InputBorder, width = 40.dp) }) {
+    CustomerBottomSheet(
+        onDismiss = onDismiss,
+        scrimColor = Navy.copy(alpha = 0.72f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = InputBorder, width = 40.dp) },
+    ) {
         LazyColumn(Modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(start = QistSpacing.Screen, end = QistSpacing.Screen, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(key = "heading", contentType = "heading") {

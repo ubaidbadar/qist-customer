@@ -10,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import pk.qist.customer.data.CustomerNotice
 import pk.qist.customer.ui.layout.CustomerLayout
 import pk.qist.customer.ui.layout.LocalCustomerLayout
@@ -18,6 +20,8 @@ import pk.qist.customer.ui.theme.QistSpacing
 import pk.qist.customer.ui.theme.QistTheme
 
 @RunWith(AndroidJUnit4::class)
+@Config(application = android.app.Application::class, qualifiers = "w390dp-h900dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NotificationHeaderLayoutTest {
     @get:Rule val compose = createComposeRule()
 

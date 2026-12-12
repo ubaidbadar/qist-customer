@@ -62,11 +62,9 @@ internal fun Dashboard(
         DashboardPage.Inbox -> {
             NotificationInbox(data.notifications, message, busy, ::back,
                 { onReadNotifications(data.notifications.filter { !it.read }.map { it.id }) }) { notice ->
-                if (!busy) {
-                    page = DashboardPage.Content
-                    onTab(if (notice.kind.startsWith("payment")) CustomerTab.Payments else CustomerTab.Plan)
-                    onOpenNotification(notice.id)
-                }
+                page = DashboardPage.Content
+                onTab(if (notice.kind.startsWith("payment")) CustomerTab.Payments else CustomerTab.Plan)
+                onOpenNotification(notice.id)
             }
             return
         }
