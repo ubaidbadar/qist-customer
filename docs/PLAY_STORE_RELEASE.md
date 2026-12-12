@@ -8,7 +8,7 @@
 
 Open pull requests from dev to stage, then stage to main. Pull requests run CI without release credentials. Each release runs the checks and builds the signed outputs in one Gradle invocation on the exact pushed commit. Only a successful build and verification can proceed to upload. On main, the same run also publishes the signed APK and its SHA-256 checksum as artifacts before the Play upload. For a signed APK without Play publishing, dispatch Customer CI manually on the branch you want to validate. Google Play review, account eligibility and Managed Publishing can delay availability even after upload succeeds. Production uses a completed release, not a percentage rollout.
 
-The same package ID, pk.qist.customer, and upload key are used on both tracks. AABs are Play upload files. Install debug APK artifacts directly on a test device.
+The same package ID, pk.qist.customer, and upload key are used on both tracks. AABs are Play upload files. Customer CI provides debug APK artifacts for installation on a test device. Play release runs provide signed release artifacts and check reports.
 
 ## Required GitHub Actions secrets
 
