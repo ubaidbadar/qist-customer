@@ -3,10 +3,10 @@
 | Branch | Purpose | On push |
 | --- | --- | --- |
 | dev | Development | Build APK/AAB, Android Lint, unit-test tasks |
-| stage | Internal testing | CI, then signed AAB upload to Play internal track |
-| main | Live release | CI, then signed AAB upload to Play production track |
+| stage | Internal testing | Checks and signed AAB build, then upload to Play internal track |
+| main | Live release | Checks, signed APK and AAB build, then upload to Play production track |
 
-Open pull requests from dev to stage, then stage to main. Pull requests run CI without release credentials. Each release builds the exact pushed commit and waits for CI. Google Play review, account eligibility and Managed Publishing can delay availability even after upload succeeds. Production uses a completed release, not a percentage rollout.
+Open pull requests from dev to stage, then stage to main. Pull requests run CI without release credentials. Each release runs the checks and builds the signed outputs in one Gradle invocation on the exact pushed commit. Only a successful build and verification can proceed to upload. On main, the same run also publishes the signed APK and its SHA-256 checksum as artifacts before the Play upload. For a signed APK without Play publishing, dispatch Customer CI manually on the branch you want to validate. Google Play review, account eligibility and Managed Publishing can delay availability even after upload succeeds. Production uses a completed release, not a percentage rollout.
 
 The same package ID, pk.qist.customer, and upload key are used on both tracks. AABs are Play upload files. Install debug APK artifacts directly on a test device.
 
@@ -38,7 +38,7 @@ Main rebuilds a release AAB with a newer code rather than promoting the exact in
 
 CI runs assembleDebug, bundleRelease, lintDebug, lintRelease, the test aggregate task for :customer. A unit-test task reporting NO-SOURCE means there are no tests for that variant, not that test assertions passed. CI does not run emulator tests.
 
-Missing signing or Play secrets fail the publish job with a clear error after CI. Debug artifacts and check reports remain available. Publishing is not verified until a real Play upload succeeds.
+Missing signing secrets stop release builds before Gradle starts. Check reports are collected when available. A failed Play upload leaves the built artifacts available. Publishing is not verified until a real Play upload succeeds.
 
 The app currently uses sample data and demo sign-in. Store-readiness, privacy declarations and real backend integration remain separate product work.
 
