@@ -8,25 +8,21 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.launch
 import pk.qist.customer.R
 import pk.qist.customer.data.DashboardSample
 import pk.qist.customer.ui.components.*
 import pk.qist.customer.ui.localization.copy
 import pk.qist.customer.ui.theme.*
 
+private enum class PaymentOverlay { Methods, Call, WhatsApp }
+
 @Composable
 internal fun HowToPay(data: DashboardSample, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val copied = copy("Copied to clipboard", "کلپ بورڈ پر کاپی ہو گیا")
-    val copyError = copy("Could not copy account details.", "اکاؤنٹ کی تفصیل کاپی نہیں ہو سکی۔")
-    var contact by rememberSaveable { mutableStateOf(false) }
-    var whatsApp by remember { mutableStateOf(false) }
-    var methods by rememberSaveable { mutableStateOf(false) }
+    var overlay by rememberSaveable { mutableStateOf<PaymentOverlay?>(null) }
     PaymentPage(copy("How to pay", "ادائیگی کیسے کریں"), onBack, feedback = { CustomerSnackbarHost(snackbar) }, actions = {
-        Pill(copy("Call ${data.retailer}", "${data.retailer} کو کال کریں"), { whatsApp = false; contact = true }, icon = R.drawable.payment_call)
-        SecondaryAction(copy("Send payment proof on WhatsApp", "واٹس ایپ پر ادائیگی کا ثبوت بھیجیں"), { whatsApp = true; contact = true }, icon = R.drawable.payment_chat)
+        Pill(copy("Call ${data.retailer}", "${data.retailer} کو کال کریں"), { overlay = PaymentOverlay.Call }, icon = R.drawable.payment_call)
+        SecondaryAction(copy("Send payment proof on WhatsApp", "واٹس ایپ پر ادائیگی کا ثبوت بھیجیں"), { overlay = PaymentOverlay.WhatsApp }, icon = R.drawable.payment_chat)
     }) {
         Surface(color = Navy, contentColor = Color.White, shape = QistShapes.Card) {
             FlowRow(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween,
@@ -43,13 +39,16 @@ internal fun HowToPay(data: DashboardSample, onBack: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(copy("Pay ${data.retailer} using any of these", "${data.retailer} کو ان طریقوں سے ادا کریں"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            IconButton(onClick = { methods = true }) {
+            IconButton(onClick = { overlay = PaymentOverlay.Methods }) {
                 Icon(painterResource(R.drawable.tab_payments), copy("View payment methods", "ادائیگی کے طریقے دیکھیں"), tint = Blue)
             }
         }
-        PaymentMethods(data) { success -> scope.launch { snackbar.accountMessage(if (success) copied else copyError, error = !success) } }
-        PaymentNotice()
+        PaymentMethods(data, snackbar)
     }
-    if (methods) PaymentMethodsSheet(data) { methods = false }
-    if (contact) RetailerContactDialog(data.retailerPhone, whatsApp) { contact = false }
+    when (overlay) {
+        PaymentOverlay.Methods -> PaymentMethodsSheet(data) { overlay = null }
+        PaymentOverlay.Call, PaymentOverlay.WhatsApp ->
+            RetailerContactDialog(data.retailerPhone, whatsApp = overlay == PaymentOverlay.WhatsApp) { overlay = null }
+        null -> Unit
+    }
 }

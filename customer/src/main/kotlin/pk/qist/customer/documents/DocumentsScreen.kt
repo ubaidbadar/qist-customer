@@ -1,8 +1,6 @@
 package pk.qist.customer.documents
 
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import pk.qist.customer.ui.theme.Canvas
@@ -43,6 +42,7 @@ internal fun DocumentsScreen(contractId: String, retailer: String, onBack: () ->
     val workFlow = remember(contractId, context) { WorkManager.getInstance(context).getWorkInfosByTagFlow(planUploadTag(contractId)).map { rows -> rows.sortedBy { it.id.toString() } } }
     val snapshot by workFlow.collectAsStateWithLifecycle(initialValue = null)
     val work = snapshot.orEmpty()
+    val queuedWork = remember(work) { work.filter { it.state != WorkInfo.State.SUCCEEDED }.takeLast(10) }
     var observedCompleted by remember { mutableStateOf<Set<java.util.UUID>?>(null) }
     LaunchedEffect(snapshot) {
         if (snapshot != null) {
@@ -75,33 +75,8 @@ internal fun DocumentsScreen(contractId: String, retailer: String, onBack: () ->
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(QistSpacing.Section)) {
-                item(key = "retailer") {
-                    Panel {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
-                            Badge(R.drawable.detail_shield, Blue, BlueBackground)
-                            Column(Modifier.weight(1f)) {
-                                Text(copy("Document privacy", "دستاویزات کی رازداری"), style = MaterialTheme.typography.titleMedium)
-                                Caption(copy("Shared only with $retailer for this plan. Acceptance records staff review and does not independently verify identity.",
-                                    "صرف اس منصوبے کے لیے $retailer کے ساتھ شیئر کیا جاتا ہے۔ منظوری عملے کے جائزے کا ریکارڈ ہے، شناخت کی آزاد تصدیق نہیں۔"))
-                            }
-                        }
-                    }
-                }
-                if (state.loading && state.data == null) item(key = "loading") {
-                    val loadingLabel = copy("Loading documents", "دستاویزات لوڈ ہو رہی ہیں")
-                    Panel(Modifier.clearAndSetSemantics { contentDescription = loadingLabel }) {
-                        repeat(2) { index ->
-                            if (index > 0) Spacer(Modifier.height(QistSpacing.Section))
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
-                                SkeletonBlock(Modifier.size(36.dp))
-                                Column(Modifier.weight(1f)) {
-                                    SkeletonTypographyLine(140.dp, 14.dp, MaterialTheme.typography.titleMedium)
-                                    SkeletonTypographyLine(100.dp, 12.dp, MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
-                }
+                item(key = "retailer") { DocumentPrivacyCard(retailer) }
+                if (state.loading && state.data == null) item(key = "loading") { DocumentsLoadingCard() }
                 val data = state.data
                 if (data != null) state.message?.let { message -> item(key = "message") { AccountMessage(message) } }
                 if (!state.loading && data == null) item(key = "unavailable") {
@@ -125,29 +100,21 @@ internal fun DocumentsScreen(contractId: String, retailer: String, onBack: () ->
                         Panel { Caption(copy("Your retailer has not enabled customer document uploads.", "آپ کے دکاندار نے دستاویزات اپ لوڈ کرنے کی سہولت فعال نہیں کی۔")) }
                     }
                     items(data.items, key = { it.id }, contentType = { "document" }) { item ->
-                        Panel {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
-                                Badge(R.drawable.detail_document, Blue, BlueBackground)
-                                Column(Modifier.weight(1f)) {
-                                    Text(item.label, style = MaterialTheme.typography.titleMedium)
-                                    Caption(item.status)
-                                }
-                            }
-                            if (item.feedback.isNotBlank()) Text(item.feedback)
-                            if (item.canView) TextButton(onClick = { export = item; saveFile.launch(if (item.contentType == "application/pdf") "document.pdf" else "document.jpg") }, enabled = !state.busy) { Text("Save a copy") }
-                            if (data.canUpload && item.review != "superseded" && !item.category.startsWith("guarantor")) DocumentSubmission(data, state.busy, model::enqueue, item)
-                            if (item.canDelete) TextButton(onClick = { removing = item }, enabled = !state.busy) { Text("Remove submission") }
-                        }
+                        SubmittedDocumentCard(
+                            item = item,
+                            data = data,
+                            busy = state.busy,
+                            onEnqueue = model::enqueue,
+                            onSave = {
+                                export = item
+                                saveFile.launch(if (item.contentType == "application/pdf") "document.pdf" else "document.jpg")
+                            },
+                            onRemove = { removing = item },
+                        )
                     }
                     if (data.next != null) item(key = "more") { SecondaryAction(copy("Load more", "مزید لوڈ کریں"), model::more, enabled = !state.busy) }
                 }
-                items(work.filter { it.state != WorkInfo.State.SUCCEEDED }.takeLast(10), key = { "work:${it.id}" }, contentType = { "queued" }) { job ->
-                    Panel {
-                        Text(when (job.state) { WorkInfo.State.RUNNING -> "Uploading securely…"; WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Queued · waiting for connection or retry"; WorkInfo.State.CANCELLED -> "Upload cancelled"; else -> "Upload could not finish" })
-                        job.outputData.getString("error")?.let { Caption(it) }
-                        if (!job.state.isFinished) TextButton(onClick = { model.cancel(job.id) }, enabled = !state.busy) { Text("Cancel upload") }
-                    }
-                }
+                queuedUploads(queuedWork, state.busy, model::cancel)
             }
         }
     }
@@ -169,47 +136,76 @@ internal fun DocumentsEmptyState(canUpload: Boolean) {
     }
 }
 
-private data class DocumentFormValues(val category: String, val requestId: String? = null, val selected: Uri? = null, val consent: Boolean = false)
+@Composable
+private fun DocumentPrivacyCard(retailer: String) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
+            Badge(R.drawable.detail_shield, Blue, BlueBackground)
+            Column(Modifier.weight(1f)) {
+                Text(copy("Document privacy", "دستاویزات کی رازداری"), style = MaterialTheme.typography.titleMedium)
+                Caption(copy("Shared only with $retailer for this plan. Acceptance records staff review and does not independently verify identity.",
+                    "صرف اس منصوبے کے لیے $retailer کے ساتھ شیئر کیا جاتا ہے۔ منظوری عملے کے جائزے کا ریکارڈ ہے، شناخت کی آزاد تصدیق نہیں۔"))
+            }
+        }
+    }
+}
 
 @Composable
-private fun DocumentSubmission(data: CustomerDocuments, busy: Boolean, enqueue: (Uri, String, String?, String?, () -> Unit) -> Unit, replacement: CustomerDocument? = null) {
-    val overlay = rememberCustomerOverlay()
-    val form = rememberCustomerForm(DocumentFormValues(replacement?.category ?: "phone_box"), identity = replacement?.id) {
-        it.selected != null && it.consent
-    }
-    val values = form.value
-    val (category, requestId, selected, consent) = values
-    fun clearSelection() { form.update(form.value.copy(selected = null, consent = false)); overlay.close() }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { form.update(form.value.copy(selected = it)) }
-    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { form.update(form.value.copy(selected = it)) }
-    if (!overlay.visible) {
-        val label = if (replacement == null) copy("Add a document", "دستاویز شامل کریں") else copy("Replace this document", "دستاویز تبدیل کریں")
-        if (replacement == null) Pill(label, overlay::open, icon = R.drawable.detail_document, enabled = !busy)
-        else SecondaryAction(label, overlay::open, enabled = !busy)
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
-        Text(if (replacement == null) "New document" else "Replace ${replacement.label}", style = MaterialTheme.typography.titleMedium)
-        if (replacement == null) {
-            var expanded by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { expanded = true }, enabled = !busy) { Text(documentLabels[category] ?: "Document") }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    documentLabels.filterKeys { !it.startsWith("guarantor") }.forEach { (key, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { form.update(form.value.copy(category = key, requestId = null)); expanded = false }) }
-                    data.requests.forEach { request -> DropdownMenuItem(text = { Text("Requested: ${documentLabels[request.category] ?: "Document"}") }, onClick = { form.update(form.value.copy(category = request.category, requestId = request.id)); expanded = false }) }
+private fun DocumentsLoadingCard() {
+    val loadingLabel = copy("Loading documents", "دستاویزات لوڈ ہو رہی ہیں")
+    Panel(Modifier.clearAndSetSemantics { contentDescription = loadingLabel }) {
+        repeat(2) { index ->
+            if (index > 0) Spacer(Modifier.height(QistSpacing.Section))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
+                SkeletonBlock(Modifier.size(36.dp))
+                Column(Modifier.weight(1f)) {
+                    SkeletonTypographyLine(140.dp, 14.dp, MaterialTheme.typography.titleMedium)
+                    SkeletonTypographyLine(100.dp, 12.dp, MaterialTheme.typography.bodyMedium)
                 }
             }
         }
-        data.requests.firstOrNull { it.id == requestId }?.let { Text(it.message) }
-        SecondaryAction(copy("Choose photo", "تصویر منتخب کریں"), { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy)
-        SecondaryAction(copy("Choose PDF or image file", "پی ڈی ایف یا تصویر منتخب کریں"), { file.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp")) }, enabled = !busy)
-        if (selected != null) Caption("File selected · up to ${data.maxBytes / (1024 * 1024)} MB")
-        Caption(data.notice)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = consent, onCheckedChange = { form.update(form.value.copy(consent = it)) }, enabled = !busy)
-            Text(copy("I have permission to share this document with this retailer for this plan.", "مجھے یہ دستاویز اس منصوبے کے لیے دکاندار کے ساتھ شیئر کرنے کی اجازت ہے۔"), modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SubmittedDocumentCard(
+    item: CustomerDocument,
+    data: CustomerDocuments,
+    busy: Boolean,
+    onEnqueue: (android.net.Uri, String, String?, String?, () -> Unit) -> Unit,
+    onSave: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
+            Badge(R.drawable.detail_document, Blue, BlueBackground)
+            Column(Modifier.weight(1f)) {
+                Text(item.label, style = MaterialTheme.typography.titleMedium)
+                Caption(item.status)
+            }
         }
-        Pill(copy("Submit for staff review", "عملے کے جائزے کے لیے جمع کریں"), onClick = { form.submit(busy) { input -> input.selected?.let { uri -> enqueue(uri, input.category, input.requestId, replacement?.id, ::clearSelection) } } }, enabled = form.isValid, busy = busy)
-        TextButton(onClick = ::clearSelection, enabled = !busy) { Text("Cancel") }
+        if (item.feedback.isNotBlank()) Text(item.feedback)
+        if (item.canView) TextButton(onClick = onSave, enabled = !busy) { Text("Save a copy") }
+        if (data.canUpload && item.review != "superseded" && !item.category.startsWith("guarantor")) {
+            DocumentSubmission(data, busy, onEnqueue, item)
+        }
+        if (item.canDelete) TextButton(onClick = onRemove, enabled = !busy) { Text("Remove submission") }
+    }
+}
+
+private fun LazyListScope.queuedUploads(work: List<WorkInfo>, busy: Boolean, onCancel: (java.util.UUID) -> Unit) {
+    items(work, key = { "work:${it.id}" }, contentType = { "queued" }) { job ->
+        Panel {
+            Text(when (job.state) {
+                WorkInfo.State.RUNNING -> "Uploading securely…"
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Queued · waiting for connection or retry"
+                WorkInfo.State.CANCELLED -> "Upload cancelled"
+                else -> "Upload could not finish"
+            })
+            job.outputData.getString("error")?.let { Caption(it) }
+            if (!job.state.isFinished) {
+                TextButton(onClick = { onCancel(job.id) }, enabled = !busy) { Text("Cancel upload") }
+            }
+        }
     }
 }

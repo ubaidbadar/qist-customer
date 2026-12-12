@@ -40,6 +40,27 @@ class CustomerMappingTest {
         assertEquals("Down payment", data.payments.last().label)
         assertEquals("payment-b", data.nextCursor)
     }
+    @Test fun `overview preserves date labels and offsets across calendar boundaries`() {
+        val fixture = overviewFixture()
+        val contracts = buildJsonArray {
+            add(buildJsonObject {
+                put("id", "plan-a")
+                put("nextDueDate", "2026-11-14T00:00:00.000Z")
+            })
+            add(buildJsonObject {
+                put("id", "plan-b")
+                put("completedOn", "2026-10-01")
+            })
+        }
+        val data = parseOverview(JsonObject(fixture + ("contracts" to contracts)))
+
+        assertEquals("31 Oct 2026", data.dueDate)
+        assertEquals(listOf("06 Nov 2026", "01 Oct 2026"), data.payments.map { it.date })
+        assertEquals("14 Nov 2026", data.contracts.first().dueDate)
+        assertEquals(7, data.contracts.first().days)
+        assertEquals("—", data.contracts.last().dueDate)
+        assertEquals("01 Oct 2026", data.contracts.last().paidOffDate)
+    }
     @Test fun `empty account has no fabricated plan or payments`() {
         val data = parseOverview(Json.parseToJsonElement("""{"profile":{"name":"Customer","phone":"03001234567"},"today":"2026-11-07","contract":null,"contracts":[],"payments":{"items":[],"nextCursor":null}}""").jsonObject)
         assertNull(data.contractId)

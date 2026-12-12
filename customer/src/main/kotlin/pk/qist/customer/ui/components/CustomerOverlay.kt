@@ -16,8 +16,3 @@ internal class CustomerOverlayState {
 
 @Composable
 internal fun rememberCustomerOverlay(): CustomerOverlayState = remember { CustomerOverlayState() }
-
-@Composable
-internal fun CustomerOverlay(state: CustomerOverlayState, content: @Composable (() -> Unit) -> Unit) {
-    if (state.visible) content(state::close)
-}

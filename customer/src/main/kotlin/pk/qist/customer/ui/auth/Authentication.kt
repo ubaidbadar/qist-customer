@@ -107,37 +107,6 @@ internal fun AuthScreen(
     }
 }
 
-@Composable
-internal fun AuthDivider() {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).height(1.dp).background(InputBorder))
-        Text(copy("or", "یا"), modifier = Modifier.padding(horizontal = 12.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Box(Modifier.weight(1f).height(1.dp).background(InputBorder))
-    }
-}
-
-@Composable
-internal fun AuthSecondaryAction(
-    label: String,
-    icon: Int,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        shape = CircleShape,
-        border = BorderStroke(1.5.dp, Blue),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = Blue),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(label, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
 internal fun normalizePhone(input: String): String {
     val digits = input.mapNotNull { it.digitToIntOrNull() }.joinToString("")
     return digits.removePrefix("92").removePrefix("0").take(10)

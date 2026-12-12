@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.*
 import pk.qist.customer.data.DashboardSample
 import pk.qist.customer.ui.components.Caption
 import pk.qist.customer.ui.components.ExpansionChevron
-import pk.qist.customer.ui.components.CustomerBackButton
+import pk.qist.customer.ui.components.CustomerPageHeader
 import pk.qist.customer.ui.components.Panel
 import pk.qist.customer.ui.components.RetailerContactDialog
 import pk.qist.customer.ui.localization.copy
@@ -29,13 +29,10 @@ internal fun ProfileInformation(data: DashboardSample, privacy: Boolean, onBack:
         Modifier.fillMaxSize().background(Canvas).systemBarsPadding().verticalScroll(rememberScrollState()).padding(QistSpacing.Screen),
         verticalArrangement = Arrangement.spacedBy(QistSpacing.Section),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
-            CustomerBackButton(onBack)
-            Text(
-                if (privacy) copy("Privacy policy", "رازداری کی پالیسی") else copy("Help and support", "مدد اور معاونت"),
-                style = MaterialTheme.typography.headlineMedium,
-            )
-        }
+        CustomerPageHeader(
+            if (privacy) copy("Privacy policy", "رازداری کی پالیسی") else copy("Help and support", "مدد اور معاونت"),
+            onBack,
+        )
         if (privacy) PrivacyPolicy() else HelpAndSupport(data.retailer, data.retailerPhone, data.retailerAddress)
     }
 }

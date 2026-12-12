@@ -12,8 +12,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import java.text.NumberFormat
-import java.util.Locale
 import pk.qist.customer.ui.localization.copy
 import pk.qist.customer.ui.theme.Blue
 import pk.qist.customer.ui.theme.Destructive
@@ -87,28 +85,45 @@ internal fun DetailRow(
     tint: Color = Blue, background: Color = Blue.copy(alpha = 0.08f),
     titleColor: Color = Navy, valueColor: Color = Navy, status: String? = null, onClick: (() -> Unit)? = null,
 ) {
+    val modifier = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+    DetailRowFrame(
+        modifier = modifier,
+        badge = { Badge(icon, tint, background) },
+        label = {
+            Text(title, color = titleColor, style = MaterialTheme.typography.titleMedium)
+            if (subtitle.isNotEmpty()) Caption(subtitle)
+        },
+        value = if (value.isEmpty()) null else ({
+            Text(value, color = valueColor, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+            if (status != null) Text(status, color = tint, style = MaterialTheme.typography.labelMedium)
+        }),
+        trailing = { if (onClick != null) Chevron() },
+    )
+}
+
+@Composable
+internal fun DetailRowFrame(
+    badge: @Composable () -> Unit,
+    label: @Composable () -> Unit,
+    value: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {},
+) {
+    val stacked = pk.qist.customer.ui.layout.LocalCustomerLayout.current.stackDetails
     Row(
-        Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)).padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().then(modifier).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Badge(icon, tint, background)
-        val stacked = pk.qist.customer.ui.layout.LocalCustomerLayout.current.stackDetails
+        badge()
         Column(Modifier.weight(1f)) {
-            Text(title, color = titleColor, style = MaterialTheme.typography.titleMedium)
-            if (subtitle.isNotEmpty()) Caption(subtitle)
-            if (stacked && value.isNotEmpty()) {
-                Text(value, color = valueColor, style = MaterialTheme.typography.titleMedium)
-                if (status != null) Text(status, color = tint, style = MaterialTheme.typography.labelMedium)
-            }
+            label()
+            if (stacked) value?.invoke()
         }
-        if (!stacked && value.isNotEmpty()) {
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(value, color = valueColor, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
-                if (status != null) Text(status, color = tint, style = MaterialTheme.typography.labelMedium)
-            }
+        if (!stacked && value != null) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) { value() }
         }
-        if (onClick != null) Chevron()
+        trailing()
     }
 }
 
