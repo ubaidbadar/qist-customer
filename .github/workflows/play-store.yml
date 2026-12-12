@@ -13,38 +13,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   publish:
-    name: Publish to Google Play
-    needs: ci
+    name: Check, build and publish to Google Play
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
     steps:
       - uses: actions/checkout@v6
+      - name: Verify lossless image and logo assets
+        run: python3 qa/verify_lossless_assets.py
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v6
-
-      - name: Validate publishing secrets
-        shell: bash
-        run: |
-          set -euo pipefail
-          for key in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD PLAY_SERVICE_ACCOUNT_JSON; do
-            if [[ -z "${!key}" ]]; then
-              echo "::error::Missing $key. See docs/PLAY_STORE_RELEASE.md for GitHub secret names."
-              exit 1
-            fi
-          done
 
       - name: Select track and version code
         id: release
@@ -61,32 +42,70 @@ jobs:
           echo "track=$TRACK" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Restore upload key
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/qist-customer-upload.jks"
-
-      - name: Build signed Android App Bundle
+      - name: Check app and build signed release outputs
         env:
           VERSION_CODE: ${{ steps.release.outputs.version_code }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x gradlew
-          ./gradlew :customer:bundleRelease \
-            -Pqist.customer.versionCode="$VERSION_CODE" \
-            -Pqist.signing.storeFile="$RUNNER_TEMP/qist-customer-upload.jks" \
-            -Pqist.signing.storePassword="$KEYSTORE_PASSWORD" \
-            -Pqist.signing.keyAlias="$KEY_ALIAS" \
-            -Pqist.signing.keyPassword="$KEY_PASSWORD" \
-            --no-daemon
+          for key in KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then echo "::error::Missing $key. See docs/PLAY_STORE_RELEASE.md."; exit 1; fi
+          done
+          umask 077
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/qist-customer-upload.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_FILE"
+
+          tasks=(:customer:bundleRelease :customer:lintDebug :customer:lintRelease :customer:test)
+          if [[ "$GITHUB_REF_NAME" == main ]]; then
+            tasks+=(:customer:assembleRelease)
+          fi
+          ./gradlew "${tasks[@]}" --no-daemon --no-configuration-cache
           test -s customer/build/outputs/bundle/release/customer-release.aab
-          jarsigner -verify customer/build/outputs/bundle/release/customer-release.aab
+          signature_report=$(LC_ALL=C jarsigner -verify customer/build/outputs/bundle/release/customer-release.aab)
+          printf '%s\n' "$signature_report"
+          if [[ $'\n'"$signature_report"$'\n' != *$'\njar verified.\n'* ]]; then
+            echo "::error::The release bundle does not have a verified signature."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF_NAME" == main ]]; then
+            APK="customer/build/outputs/apk/release/customer-release.apk"
+            test -s "$APK"
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+            test -n "$APKSIGNER"
+            "$APKSIGNER" verify --verbose "$APK"
+            sha256sum "$APK" > "$APK.sha256"
+          fi
+
+      - name: Upload check reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qist-customer-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            customer/build/reports/
+            customer/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload signed APK
+        if: github.ref_name == 'main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: qist-customer-signed-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            customer/build/outputs/apk/release/customer-release.apk
+            customer/build/outputs/apk/release/customer-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload signed bundle and R8 mapping
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: qist-customer-${{ steps.release.outputs.track }}-${{ steps.release.outputs.version_code }}
           path: |
@@ -98,14 +117,10 @@ jobs:
       - name: Publish release
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
         with:
-          serviceAccountJsonPlainText: ${{ env.PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: pk.qist.customer
           releaseFiles: customer/build/outputs/bundle/release/customer-release.aab
           mappingFile: customer/build/outputs/mapping/release/mapping.txt
-          track: ${{ steps.release.outputs.track }}
+          tracks: ${{ steps.release.outputs.track }}
           status: completed
           releaseName: ${{ github.ref_name }}-${{ steps.release.outputs.version_code }}
-
-      - name: Clean upload key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/qist-customer-upload.jks"

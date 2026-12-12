@@ -35,7 +35,16 @@ import pk.qist.customer.ui.theme.PaidGreen
 internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: () -> Unit = {}, onChange: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(QistSpacing.Screen)) {
         item(key = "title", contentType = "heading") {
-            Text(copy("My plan", "میرا منصوبہ"), style = MaterialTheme.typography.headlineMedium)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item),
+            ) {
+                Text(copy("My plan", "میرا منصوبہ"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                if (data.id != null) {
+                    TextButton(onClick = onDocuments) { Text(copy("Documents", "دستاویزات")) }
+                }
+            }
             Spacer(Modifier.height(QistSpacing.Section))
             if (message != null) { AccountMessage(message); Spacer(Modifier.height(QistSpacing.Section)) }
         }
@@ -44,10 +53,6 @@ internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: (
         } else {
             item(key = "summary", contentType = "summary") {
                 PlanSummary(data, onChange)
-                Spacer(Modifier.height(QistSpacing.Section))
-            }
-            item(key = "documents", contentType = "action") {
-                OutlinedButton(onClick = onDocuments, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(copy("Documents", "دستاویزات")) }
                 Spacer(Modifier.height(QistSpacing.Section))
             }
             panelSection("schedule", data.schedule, { it.number.toString() }, title = {

@@ -21,10 +21,15 @@ internal fun PaymentPage(title: String, onBack: () -> Unit, actions: @Composable
 
 /** Standard header for secondary account pages. */
 @Composable
-internal fun CustomerPageHeader(title: String, onBack: () -> Unit) {
+internal fun CustomerPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    action: @Composable () -> Unit = {},
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
         CustomerBackButton(onBack)
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+        action()
     }
 }
