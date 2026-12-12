@@ -2,7 +2,6 @@ package pk.qist.customer.ui.dashboard
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
@@ -62,18 +61,45 @@ internal fun HomeOverview(data: DashboardSample, message: String?, unread: Boole
                     Pill(copy("Contact your retailer", "اپنے دکاندار سے رابطہ کریں"), onContact)
                 }
             }
-            if (data.id != null) Panel(Modifier.testTag("home-phone-card").clickable(onClickLabel = copy("Switch phone", "فون بدلیں"), onClick = onPhones)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
-                    ScreenBadge(R.drawable.phone_outline, Blue, Blue.copy(alpha = 0.08f), 44)
-                    Column(Modifier.weight(1f)) {
-                        Text(data.model, style = MaterialTheme.typography.titleMedium)
-                        Text(copy("${data.contracts.size} phones · Tap to switch", "${data.contracts.size} فون · بدلنے کے لیے ٹیپ کریں"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    PlanStatusBadge(data.status, data.days.takeIf { data.dueDate != "—" }, locked = data.lockState == "locked")
-                    Chevron()
-                }
+            if (data.id != null) {
+                HomePhoneCard(data.model, data.contracts.size, data.status,
+                    data.days.takeIf { data.dueDate != "—" }, data.lockState == "locked", onPhones)
+                PaymentsCard(data.payments, onPayments)
             }
-            if (data.id != null) PaymentsCard(data.payments, onPayments)
+        }
+    }
+}
+
+@Composable
+private fun HomePhoneCard(model: String, count: Int, status: String, dueInDays: Int?, locked: Boolean, onClick: () -> Unit) {
+    HomePhoneFrame(
+        modifier = Modifier.clickable(onClickLabel = copy("Switch phone", "فون بدلیں"), onClick = onClick),
+        icon = { ScreenBadge(R.drawable.phone_outline, Blue, Blue.copy(alpha = 0.08f), 44) },
+        label = {
+            Text(model, style = MaterialTheme.typography.titleMedium)
+            Text(copy("$count phones · Tap to switch", "$count فون · بدلنے کے لیے ٹیپ کریں"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        },
+        status = { PlanStatusBadge(status, dueInDays, locked = locked) },
+        chevron = { Chevron() },
+    )
+}
+
+@Composable
+internal fun HomePhoneFrame(
+    icon: @Composable () -> Unit,
+    label: @Composable () -> Unit,
+    status: @Composable () -> Unit,
+    chevron: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Panel(Modifier.testTag("home-phone-card").then(modifier)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
+            icon()
+            Column(Modifier.weight(1f)) { label() }
+            status()
+            chevron()
         }
     }
 }
@@ -158,48 +184,61 @@ private fun InstallmentCard(data: DashboardSample, onHelp: () -> Unit, onReceipt
 
 /** The card supplies its own padding; the header reserves only the text's height. */
 @Composable
-internal fun HomePaymentsHeader(title: @Composable () -> Unit, action: @Composable () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item),
-    ) {
-        Box(Modifier.weight(1f)) { title() }
-        action()
+internal fun HomePaymentsFrame(
+    title: @Composable () -> Unit,
+    action: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Panel(Modifier.testTag("home-payments-card")) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item),
+        ) {
+            Box(Modifier.weight(1f)) { title() }
+            action()
+        }
+        Spacer(Modifier.height(QistSpacing.Item))
+        content()
     }
-    Spacer(Modifier.height(QistSpacing.Item))
 }
 
 @Composable
-private fun PaymentsCard(payments: List<PaymentSample>, onViewAll: (() -> Unit)? = null) {
-    Panel(Modifier.testTag("home-payments-card")) {
-        HomePaymentsHeader(
-            title = {
-                Text(copy("Recent payments", "حالیہ ادائیگیاں"), style = MaterialTheme.typography.titleLarge)
-            },
-            action = {
-                if (onViewAll != null) {
-                    // Compose expands the clickable touch target without increasing the visual header height.
-                    Text(
-                        copy("View all", "تمام دیکھیں"),
-                        modifier = Modifier.clickable(role = Role.Button, onClick = onViewAll),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            },
-        )
+private fun PaymentsCard(payments: List<PaymentSample>, onViewAll: () -> Unit) {
+    HomePaymentsFrame(
+        title = { Text(copy("Recent payments", "حالیہ ادائیگیاں"), style = MaterialTheme.typography.titleLarge) },
+        action = {
+            // Compose expands the clickable touch target without increasing the visual header height.
+            Text(
+                copy("View all", "تمام دیکھیں"),
+                modifier = Modifier.clickable(role = Role.Button, onClick = onViewAll),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        },
+    ) {
         if (payments.isEmpty()) Caption(copy("No payments recorded yet.", "ابھی کوئی ادائیگی درج نہیں ہوئی۔"))
-        payments.take(2).forEach { payment ->
-            HorizontalDivider(color = Divider)
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+        repeat(minOf(2, payments.size)) { index ->
+            val payment = payments[index]
+            RecentPaymentFrame(
+                label = {
                     Text(paymentLabel(payment, LocalUrdu.current), style = MaterialTheme.typography.titleMedium)
                     Text(copy("Paid ${payment.date}", "ادا شدہ ${payment.date}"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(copy("Rs. ${payment.amount}", "روپے ${payment.amount}"), color = PaidGreen, style = MaterialTheme.typography.titleMedium)
-            }
+                },
+                amount = {
+                    Text(copy("Rs. ${payment.amount}", "روپے ${payment.amount}"), color = PaidGreen, style = MaterialTheme.typography.titleMedium)
+                },
+            )
         }
+    }
+}
+
+@Composable
+internal fun RecentPaymentFrame(label: @Composable () -> Unit, amount: @Composable () -> Unit) {
+    HorizontalDivider(color = Divider)
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { label() }
+        amount()
     }
 }
 

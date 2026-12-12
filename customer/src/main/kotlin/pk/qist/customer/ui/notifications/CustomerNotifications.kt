@@ -51,20 +51,25 @@ internal fun NotificationPrompt(onAllow: () -> Unit, onDismiss: () -> Unit) {
 @Composable
 internal fun NotificationInbox(notices: List<pk.qist.customer.data.CustomerNotice>, error: String?, busy: Boolean,
     onBack: () -> Unit, onReadAll: () -> Unit, onOpen: (pk.qist.customer.data.CustomerNotice) -> Unit) {
-    Column(Modifier.fillMaxSize().background(Canvas).systemBarsPadding().padding(QistSpacing.Screen)) {
-        CustomerPageHeader(copy("Notifications", "اطلاعات"), onBack) {
-            if (notices.isNotEmpty()) {
+    Column(
+        Modifier.fillMaxSize().background(Canvas).systemBarsPadding().padding(QistSpacing.Screen),
+        verticalArrangement = Arrangement.spacedBy(QistSpacing.Section),
+    ) {
+        CustomerPageHeader(
+            copy("Notifications", "اطلاعات"),
+            onBack,
+            action = if (notices.isEmpty()) null else ({
                 TextButton(onClick = onReadAll, enabled = !busy && notices.any { !it.read }) {
                     Text(copy("Mark all read", "سب پڑھ لیے"))
                 }
-            }
-        }
-        if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
+            }),
+        )
+        if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
         if (notices.isEmpty()) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             AccountEmptyState(R.drawable.detail_bell, copy("No notifications yet", "ابھی کوئی اطلاع نہیں"),
                 copy("No notifications are available yet. Check Home and Payments for current account information.", "ابھی کوئی اطلاع دستیاب نہیں۔ موجودہ معلومات کے لیے ہوم اور ادائیگیاں دیکھیں۔"),
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight))
-        } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(QistSpacing.Item)) {
             items(notices, key = { it.id }, contentType = { "notification" }) { notice ->
                 NoticeCard(notice.title, notice.body, notice.date,
                     if (notice.kind.startsWith("payment")) R.drawable.tab_payments else if (notice.kind == "due") R.drawable.tab_plan else R.drawable.phone_outline,

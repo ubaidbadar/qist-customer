@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -107,7 +106,7 @@ private fun ProfileTab(data: DashboardSample, phone: String, preferences: Custom
     val allowed by preferences.notificationPreference.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(QistSpacing.Screen),
         verticalArrangement = Arrangement.spacedBy(QistSpacing.Section)) {
-        Text(copy("Profile", "پروفائل"), style = MaterialTheme.typography.headlineMedium)
+        CustomerPageHeader(copy("Profile", "پروفائل"))
         if (message != null) AccountMessage(message)
         CustomerProfile(data.name, phone, onLanguage, onLogout, allowed, preferences::setNotifications, notificationStatus, onPage)
     }

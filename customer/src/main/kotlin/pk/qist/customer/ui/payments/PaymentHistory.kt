@@ -18,6 +18,7 @@ import pk.qist.customer.ui.components.Caption
 import pk.qist.customer.ui.components.DetailRow
 import pk.qist.customer.ui.components.Panel
 import pk.qist.customer.ui.components.money
+import pk.qist.customer.ui.components.CustomerPageHeader
 import pk.qist.customer.ui.localization.copy
 import pk.qist.customer.ui.localization.LocalUrdu
 import pk.qist.customer.ui.localization.paymentLabel
@@ -31,7 +32,7 @@ internal fun PaymentHistory(data: DashboardSample, busy: Boolean, message: Strin
     if (data.payments.isEmpty()) { EmptyPaymentHistory(message); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(QistSpacing.Screen)) {
         item(key = "title", contentType = "heading") {
-            Text(copy("Payments", "ادائیگیاں"), style = MaterialTheme.typography.headlineMedium)
+            CustomerPageHeader(copy("Payments", "ادائیگیاں"))
             Spacer(Modifier.height(QistSpacing.Section))
             if (message != null) { AccountMessage(message); Spacer(Modifier.height(QistSpacing.Section)) }
         }
@@ -87,7 +88,7 @@ internal fun EmptyPaymentHistory(error: String? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(QistSpacing.Screen)) {
-            Text(copy("Payments", "ادائیگیاں"), style = MaterialTheme.typography.headlineMedium)
+            CustomerPageHeader(copy("Payments", "ادائیگیاں"))
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
             AccountEmptyState(R.drawable.tab_payments, copy("No payments yet", "ابھی کوئی ادائیگی نہیں"),
                 copy("Your payments will appear here once your retailer records them.", "دکاندار کے درج کرنے کے بعد آپ کی ادائیگیاں یہاں دکھائی دیں گی۔"),

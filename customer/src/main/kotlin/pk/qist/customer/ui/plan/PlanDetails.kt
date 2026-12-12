@@ -9,9 +9,11 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import pk.qist.customer.R
 import pk.qist.customer.data.DashboardSample
 import pk.qist.customer.ui.components.AccountMessage
+import pk.qist.customer.ui.components.CustomerPageHeader
 import pk.qist.customer.ui.components.panelSection
 import pk.qist.customer.ui.theme.QistSpacing
 import pk.qist.customer.ui.components.DetailRow
@@ -35,16 +37,7 @@ import pk.qist.customer.ui.theme.PaidGreen
 internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: () -> Unit = {}, onChange: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(QistSpacing.Screen)) {
         item(key = "title", contentType = "heading") {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item),
-            ) {
-                Text(copy("My plan", "میرا منصوبہ"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                if (data.id != null) {
-                    TextButton(onClick = onDocuments) { Text(copy("Documents", "دستاویزات")) }
-                }
-            }
+            PlanPageHeader(onDocuments = onDocuments.takeIf { data.id != null })
             Spacer(Modifier.height(QistSpacing.Section))
             if (message != null) { AccountMessage(message); Spacer(Modifier.height(QistSpacing.Section)) }
         }
@@ -60,6 +53,21 @@ internal fun PlanDetails(data: DashboardSample, message: String?, onDocuments: (
             }) { installment -> ScheduleRow(installment, cancelled = data.status == "cancelled") }
         }
     }
+}
+
+@Composable
+internal fun PlanPageHeader(onDocuments: (() -> Unit)? = null, loading: Boolean = false) {
+    CustomerPageHeader(
+        copy("My plan", "میرا منصوبہ"),
+        action = if (onDocuments == null && !loading) null else ({
+            // During loading, reserve the action's space without exposing it to accessibility.
+            TextButton(
+                onClick = { onDocuments?.invoke() },
+                enabled = !loading,
+                modifier = if (loading) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+            ) { Text(copy("Documents", "دستاویزات")) }
+        }),
+    )
 }
 
 /**

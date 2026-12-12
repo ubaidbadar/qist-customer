@@ -20,6 +20,7 @@ class PlanSkeletonLayoutTest {
 
     @Test fun summaryCardAndRowsKeepTheirBoundsWhenPlanLoads() {
         var loading by mutableStateOf(true)
+        var openedDocuments = false
         val data = DashboardSample(
             name = "Customer", phone = "", model = "Test device", amount = "7,500",
             dueDate = "15 Nov 2026", days = 5, paid = 1, total = 6,
@@ -31,7 +32,7 @@ class PlanSkeletonLayoutTest {
             nextCursor = null,
         )
         compose.setContent { QistTheme {
-            if (loading) PlanSkeleton() else PlanDetails(data, null) {}
+            if (loading) PlanSkeleton() else PlanDetails(data, null, onDocuments = { openedDocuments = true }) {}
         } }
 
         val before = compose.onNodeWithTag("plan-summary-card").getUnclippedBoundsInRoot()
@@ -39,8 +40,11 @@ class PlanSkeletonLayoutTest {
             compose.onAllNodesWithTag("plan-fact-row")[it].getUnclippedBoundsInRoot()
         }
 
+        compose.onNodeWithText("Documents").assertDoesNotExist()
         compose.runOnIdle { loading = false }
 
+        compose.onNodeWithText("Documents").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(true, openedDocuments) }
         val after = compose.onNodeWithTag("plan-summary-card").getUnclippedBoundsInRoot()
         val afterRows = (0 until 4).map {
             compose.onAllNodesWithTag("plan-fact-row")[it].getUnclippedBoundsInRoot()
