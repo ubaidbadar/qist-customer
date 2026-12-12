@@ -9,6 +9,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.*
 import pk.qist.customer.R
 import pk.qist.customer.data.DashboardSample
@@ -155,13 +156,39 @@ private fun InstallmentCard(data: DashboardSample, onHelp: () -> Unit, onReceipt
     )
 }
 
+/** The card supplies its own padding; the header reserves only the text's height. */
+@Composable
+internal fun HomePaymentsHeader(title: @Composable () -> Unit, action: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(QistSpacing.Item),
+    ) {
+        Box(Modifier.weight(1f)) { title() }
+        action()
+    }
+    Spacer(Modifier.height(QistSpacing.Item))
+}
+
 @Composable
 private fun PaymentsCard(payments: List<PaymentSample>, onViewAll: (() -> Unit)? = null) {
     Panel(Modifier.testTag("home-payments-card")) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(copy("Recent payments", "حالیہ ادائیگیاں"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            if (onViewAll != null) TextButton(onClick = onViewAll) { Text(copy("View all", "تمام دیکھیں")) }
-        }
+        HomePaymentsHeader(
+            title = {
+                Text(copy("Recent payments", "حالیہ ادائیگیاں"), style = MaterialTheme.typography.titleLarge)
+            },
+            action = {
+                if (onViewAll != null) {
+                    // Compose expands the clickable touch target without increasing the visual header height.
+                    Text(
+                        copy("View all", "تمام دیکھیں"),
+                        modifier = Modifier.clickable(role = Role.Button, onClick = onViewAll),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            },
+        )
         if (payments.isEmpty()) Caption(copy("No payments recorded yet.", "ابھی کوئی ادائیگی درج نہیں ہوئی۔"))
         payments.take(2).forEach { payment ->
             HorizontalDivider(color = Divider)
