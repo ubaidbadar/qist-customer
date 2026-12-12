@@ -46,10 +46,10 @@ class HomeSkeletonLayoutTest {
         val afterCard = compose.onNodeWithTag("home-first-card").getUnclippedBoundsInRoot()
         val afterHeader = compose.onNodeWithTag("home-navy-header").getUnclippedBoundsInRoot()
 
-        assertEquals(beforeHeader.height, afterHeader.height)
+        assertEquals(beforeHeader.bottom - beforeHeader.top, afterHeader.bottom - afterHeader.top)
         assertEquals(beforeCard.top, afterCard.top)
         assertEquals(beforeCard.left, afterCard.left)
-        assertEquals(beforeCard.height, afterCard.height)
+        assertEquals(beforeCard.bottom - beforeCard.top, afterCard.bottom - afterCard.top)
 
         // The title must start at the shared panel inset, not below an oversized action.
         val paymentsCard = compose.onNodeWithTag("home-payments-card").getUnclippedBoundsInRoot()
@@ -80,7 +80,7 @@ class HomeSkeletonLayoutTest {
         compose.runOnIdle { loading = false }
         val after = compose.onNodeWithTag("home-first-card").getUnclippedBoundsInRoot()
         assertEquals(before.top, after.top)
-        assertEquals(before.height, after.height)
+        assertEquals(before.bottom - before.top, after.bottom - after.top)
     }
 
 
@@ -116,7 +116,7 @@ class HomeSkeletonLayoutTest {
         before.zip(after).forEach { (skeleton, content) ->
             assertEquals(skeleton.top, content.top)
             assertEquals(skeleton.left, content.left)
-            assertEquals(skeleton.height, content.height)
+            assertEquals(skeleton.bottom - skeleton.top, content.bottom - content.top)
         }
     }
 

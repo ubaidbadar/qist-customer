@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.*
 import pk.qist.customer.R
 import pk.qist.customer.ui.components.CustomerBottomSheet
 import pk.qist.customer.ui.components.AccountEmptyState
-import pk.qist.customer.ui.components.CustomerBackButton
+import pk.qist.customer.ui.components.CustomerPageHeader
 import pk.qist.customer.ui.components.Pill
 import pk.qist.customer.ui.localization.copy
 import pk.qist.customer.ui.theme.Blue
@@ -52,9 +52,7 @@ internal fun NotificationPrompt(onAllow: () -> Unit, onDismiss: () -> Unit) {
 internal fun NotificationInbox(notices: List<pk.qist.customer.data.CustomerNotice>, error: String?, busy: Boolean,
     onBack: () -> Unit, onReadAll: () -> Unit, onOpen: (pk.qist.customer.data.CustomerNotice) -> Unit) {
     Column(Modifier.fillMaxSize().background(Canvas).systemBarsPadding().padding(QistSpacing.Screen)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CustomerBackButton(onBack)
-            Text(copy("Notifications", "اطلاعات"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+        CustomerPageHeader(copy("Notifications", "اطلاعات"), onBack) {
             if (notices.isNotEmpty()) {
                 TextButton(onClick = onReadAll, enabled = !busy && notices.any { !it.read }) {
                     Text(copy("Mark all read", "سب پڑھ لیے"))
