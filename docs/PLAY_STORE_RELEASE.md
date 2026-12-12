@@ -3,12 +3,11 @@
 | Branch | Purpose | On push |
 | --- | --- | --- |
 | dev | Development | Build APK/AAB, Android Lint, unit-test tasks |
-| stage | Internal testing | Checks and signed AAB build, then upload to Play internal track |
-| main | Live release | Checks, signed APK and AAB build, then upload to Play production track |
+| main | Internal testing | Checks, signed APK and AAB build, then upload to the Play internal track |
 
-Open pull requests from dev to stage, then stage to main. Pull requests run CI without release credentials. Each release runs the checks and builds the signed outputs in one Gradle invocation on the exact pushed commit. Only a successful build and verification can proceed to upload. On main, the same run also publishes the signed APK and its SHA-256 checksum as artifacts before the Play upload. For a signed APK without Play publishing, dispatch Customer CI manually on the branch you want to validate. Google Play review, account eligibility and Managed Publishing can delay availability even after upload succeeds. Production uses a completed release, not a percentage rollout.
+Pull requests run CI without release credentials. Play CD starts on pushes to `main`. Each release runs the checks and builds the signed outputs in one Gradle invocation on the exact pushed commit. Only a successful build and verification can proceed to upload. On main, the same run also publishes the signed APK and its SHA-256 checksum as artifacts before the Play upload. For a signed APK without Play publishing, dispatch Customer CI manually on the branch you want to validate. Google Play review, account eligibility and Managed Publishing can delay availability even after upload succeeds.
 
-The same package ID, pk.qist.customer, and upload key are used on both tracks. AABs are Play upload files. Customer CI provides debug APK artifacts for installation on a test device. Play release runs provide signed release artifacts and check reports.
+The package ID is `pk.qist.customer`. AABs are Play upload files. Customer CI provides debug APK artifacts for installation on a test device. Play release runs provide signed release artifacts and check reports.
 
 ## Required GitHub Actions secrets
 
@@ -22,7 +21,7 @@ Add these to **ubaidbadar/qist-customer**. Repository secrets are not copied fro
 
 Use the existing key only if it matches the upload certificate registered for this Play app. Keep credentials in GitHub secrets. The workflow does not need Cloudflare R2 secrets.
 
-Enable Google Play Android Developer API in the service account's Cloud project. Grant the service account access to this specific app in Play Console, including testing-track and production-release permissions.
+Enable Google Play Android Developer API in the service account's Cloud project. Grant the service account access to this specific app in Play Console, including permission to publish to internal testing.
 
 Before the first automated publication, create the Play app, configure Play App Signing, complete the required store listing and declarations, and upload the first signed AAB manually if the API requires initial app setup. Download the signed AAB from the CD run artifacts if publishing fails after the build. A draft app may require completing its initial draft release in Play Console before completed releases are accepted.
 
@@ -30,9 +29,7 @@ Before the first automated publication, create the Play app, configure Play App 
 
 The user-visible versionName stays in customer/build.gradle.kts. Update it deliberately for each product release.
 
-CD sets versionCode through qist.customer.versionCode using seconds since 2020-01-01 UTC plus 1,000,000. Uploads are serialised across stage and main. A rerun generates a fresh code. Check that the generated code is higher than any version already in Play before the first upload. Local builds default to code 1. This avoids separate branch counters colliding in the same Play app.
-
-Main rebuilds a release AAB with a newer code rather than promoting the exact internal-track binary. Merge the tested stage changes into main to retain the same source.
+CD reads the highest existing bundle version code from Google Play and adds exactly one. For example, `220087370` becomes `220087371`. Pushes to `main` queue so builds select their codes sequentially. If Play cannot provide an existing version, the job stops before building. The workflow does not commit a version counter to the repository. Local builds default to code 1.
 
 ## Checks and limitations
 
